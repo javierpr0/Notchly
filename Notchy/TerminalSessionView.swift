@@ -107,12 +107,15 @@ struct TerminalSessionView: NSViewRepresentable {
             return
         }
         coordinator.attachmentTask = Task { [weak coordinator, weak container] in
-            let config = await ProjectTrustStore.loadTrustedConfig(from: workingDirectory) {
+            let isCurrent = { [weak coordinator] in
                 !Task.isCancelled && coordinator?.currentSessionId == sessionId && coordinator?.currentGeneration == generation
+                    && SessionStore.shared.sessions.contains {
+                        !$0.isSleeping && $0.generation == generation && $0.splitRoot.allPaneIds.contains(sessionId)
+                    }
             }
+            let config = await ProjectTrustStore.loadTrustedConfig(from: workingDirectory, isCurrent: isCurrent)
             let sanitized = await Task.detached { TerminalManager.sanitizeConfig(config) }.value
-            guard !Task.isCancelled, let container, coordinator?.currentSessionId == sessionId,
-                  coordinator?.currentGeneration == generation else { return }
+            guard isCurrent(), let container else { return }
             let terminal = TerminalManager.shared.terminal(for: sessionId, workingDirectory: workingDirectory,
                 launchClaude: launchClaude, customCommand: customCommand, config: sanitized)
             mount(terminal, in: container)

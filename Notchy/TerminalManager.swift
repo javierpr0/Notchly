@@ -8,6 +8,7 @@ struct PaneCompletionInfo {
 }
 
 class ClickThroughTerminalView: LocalProcessTerminalView {
+    private var securityDelegate: TerminalSecurityDelegate?
     var sessionId: UUID?
     var directoryUpdates = DirectoryUpdateGate()
     private var fileActionRequestID = UUID()
@@ -172,6 +173,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        installSecurityDelegate()
         registerForDraggedTypes([.fileURL])
         installArrowKeyMonitor()
         installClickMonitor()
@@ -206,12 +208,28 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
+        installSecurityDelegate()
         registerForDraggedTypes([.fileURL])
         installArrowKeyMonitor()
         installClickMonitor()
         installRightClickMonitor()
         installMouseUpMonitor()
         installScrollMonitor()
+    }
+
+    private func installSecurityDelegate() {
+        let delegate = TerminalSecurityDelegate(forwarding: self, canOpenLink: { [weak self] source in
+            guard let self, source === self, let event = NSApp.currentEvent else { return false }
+            return TerminalLinkActivation(
+                commandPressed: event.modifierFlags.contains(.command),
+                isMouseClick: event.type == .leftMouseDown || event.type == .leftMouseUp,
+                sameWindow: self.window != nil && event.window === self.window,
+                liveTerminal: self.sessionId.map { TerminalManager.shared.terminals[$0] === self } ?? false
+            ).allowsOpening
+        })
+        securityDelegate = delegate
+        terminalDelegate = delegate
+        TerminalSecurityDelegate.blockOSC52(in: getTerminal())
     }
 
     deinit {
@@ -882,7 +900,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         }
     }
 
-    private static let urlSchemePrefixes = ["http://", "https://", "mailto:", "ftp://", "ftps://", "ssh://", "vscode://", "cursor://"]
+    private static let urlSchemePrefixes = ["http://", "https://", "mailto:"]
 
     private enum CmdClickAction {
         case passThrough
@@ -964,11 +982,11 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     private static func schemelessWebURL(from token: String) -> URL? {
         let lower = token.lowercased()
         if lower.hasPrefix("www."), lower.dropFirst(4).contains(".") {
-            return URL(string: "https://\(token)")
+            return TerminalLinkPolicy.url(from: "https://\(token)")
         }
         let range = NSRange(token.startIndex..., in: token)
         if let regex = localhostRegex, regex.firstMatch(in: token, range: range) != nil {
-            return URL(string: "http://\(token)")
+            return TerminalLinkPolicy.url(from: "http://\(token)")
         }
         return nil
     }
@@ -1117,7 +1135,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         guard !trimmed.isEmpty else { return nil }
 
         // Handle file:// URLs
-        if trimmed.hasPrefix("file://"), let url = URL(string: trimmed) {
+        if trimmed.lowercased().hasPrefix("file://"), let url = TerminalLinkPolicy.localFileURL(from: trimmed) {
             return FileManager.default.fileExists(atPath: url.path) ? url : nil
         }
 
@@ -1511,9 +1529,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {}
 
     func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
-        guard NSApp.currentEvent?.modifierFlags.contains(.command) == true,
-              let url = URL(string: link) else { return }
-        NSWorkspace.shared.open(url)
+        (source.terminalDelegate as? TerminalSecurityDelegate)?.requestOpenLink(source: source, link: link, params: params)
     }
 
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {

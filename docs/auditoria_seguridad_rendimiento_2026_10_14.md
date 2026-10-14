@@ -2,7 +2,7 @@
 
 Fecha: 14 de octubre de 2026. Alcance: fuentes de la aplicación, persistencia local, terminales, archivos, Git, dependencias, scripts de distribución y CI, sobre el árbol de trabajo actual. Se incluyen los cambios previos sin commit de GPU y cola de tareas.
 
-La primera tanda autorizada está implementada: A01, A03, A04, A05, A06, A11 y A13. La segunda tanda corrige A02, A07 y el aplazamiento de detección de A10. La tercera corrige los límites de historial/comandos y cachés de A08, y los accesos bloqueantes de A09. La cuarta corrige A12 y unifica el pegado. La retención de tareas de A08, OSC 52, esquemas URL, renovación de confianza y distribución siguen pendientes. Los hallazgos y ubicaciones que siguen describen la línea base de la auditoría; el estado actual se resume a continuación.
+La primera tanda autorizada está implementada: A01, A03, A04, A05, A06, A11 y A13. La segunda tanda corrige A02, A07 y el aplazamiento de detección de A10. La tercera corrige los límites de historial/comandos y cachés de A08, y los accesos bloqueantes de A09. La cuarta corrige A12 y unifica el pegado. La quinta establece el bloqueo explícito de OSC 52, restringe enlaces y vincula confianza al contenido de .notchy.json. La retención de tareas de A08 y distribución siguen pendientes. Los hallazgos y ubicaciones que siguen describen la línea base de la auditoría; el estado actual se resume a continuación.
 
 ## Primera tanda de correcciones
 
@@ -119,6 +119,35 @@ Límites: los tests del target no montan SwiftUI/SwiftTerm ni simulan Cmd+V en u
 Se revisó el diff acumulado de las cuatro tandas y sus dependencias, incluida la política GPU opt-in y la integración existente de cola y acciones del notch. La identidad efectiva de autor y committer es `Eduardo Maldonado <acevedo.eduardo@outlook.com>`; la configuración local no reemplaza el valor global. El usuario autorizó guardar los cambios verificados en un commit, sin push.
 
 Evidencia: `/tmp/notchly-batch4-tests-final.log`, `/tmp/notchly-batch4-python.log`, `/tmp/notchly-batch4-debug-final.log`, `/tmp/notchly-batch4-release-final.log`, `/tmp/notchly-batch4-audit.log`, `/tmp/notchly-batch4-security.json` y `/tmp/notchly-batch4-review.diff`.
+
+## Quinta tanda: OSC 52, enlaces y confianza por contenido
+
+El usuario confirmó bloquear OSC 52 y permitir únicamente http, https y mailto. La aprobación de configuración se renueva cuando cambian los bytes de `.notchy.json`. Se mantienen copia manual, navegación local explícita y terminales ya ejecutándose.
+
+| Control | Verificación |
+| --- | --- |
+| OSC 52 bloqueado antes del decoder | Handler de código 52 registrado antes de iniciar el proceso, incluidos terminales del pool. El adaptador tampoco reenvía `clipboardCopy` al delegado original |
+| Delegado real de enlaces | Adaptador instalado y retenido por cada vista, con referencia débil al delegado original. Reenvía teclado, resize, título, directorio, scroll, rango, bell e iTermContent |
+| URL permitidas | Solo http/https con host válido y mailto con destinatario. Máximo 16 KiB; rechazo de controles literales/codificados, credenciales, puertos inválidos y esquemas no permitidos |
+| Gesto y destino | Cmd con evento de clic, misma ventana y terminal registrado vigente. Sin fallback al delegado que abre cualquier URL |
+| Rutas locales | La detección sin esquema comparte validación. URLs de archivo del menú se convierten a rutas locales y rechazan autoridades remotas |
+| Confianza y rechazo | Diccionarios separados de ruta canónica a SHA-256. La huella corresponde al mismo snapshot que se decodifica y se presenta; no se aprueban automáticamente las listas antiguas |
+| Cambio de versión | Command, shell, env, campos desconocidos y formato alteran la huella. Rechazar una versión silencia únicamente esa versión y elimina la aprobación anterior |
+| Diálogo y concurrencia | Relectura acotada tras decidir, igualdad de ruta/huella/config e identidad vigente antes de guardar o aplicar. Cancelación, cambio de archivo/destino y cierre invalidan el resultado. Un diálogo activo impide modales anidados; otra apertura no confiable usa valores por defecto |
+
+Verificación: **228 tests Swift y nueve tests Python, cero fallos; builds Debug y Release correctos, sin nuevos mensajes de warning**. Se añadieron 21 tests Swift con archivos y UserDefaults aislados. Cubren protocolos, Unicode, espacios codificados, localhost/IPv6, credenciales, controles, tamaño, gesto, aislamiento entre proyectos, aliases canónicos, cambios durante el diálogo, configuración inválida, revocación, rechazo, legacy, cancelación y concurrencia.
+
+La creación del terminal reutiliza la comprobación de vigencia antes del diálogo y después de sanear la configuración: el panel debe seguir en el modelo, despierto y con la misma generación. Una regresión elimina, reinicia o duerme la sesión durante la aprobación y comprueba que no se aplica ni persiste confianza.
+
+El fixture `python3 docs/terminal_security_checks_2026_10_14.py` compila el adaptador de producción contra el módulo SwiftTerm del build Debug. El núcleo sin handler emite un callback OSC 52 al spy; con el handler no emite ninguno tras 2.000 mensajes, fragmentación byte a byte, terminación ST, reset, controles C1 y consulta. Otros OSC de título/directorio siguen funcionando. También comprueba el callback de vista denegado, los tres esquemas permitidos, las negativas de URL y ocho callbacks reenviados con sus datos. Una PTY real con `/bin/cat` verifica envío de texto y resize a 100 x 40. El fixture no abre apps externas ni utiliza el portapapeles del sistema.
+
+Esta prueba corrigió una interpretación de la auditoría inicial: el núcleo OSC 52 de SwiftTerm 1.12.0 para macOS no reenviaba su callback al delegado de portapapeles de vista. Por tanto, no se presenta el bloqueo como corrección de una sobrescritura del portapapeles demostrada en esa versión. El control ahora es explícito y anterior al decoder, conforme a la política elegida. También se corrigió el punto de integración de enlaces: el método anterior del manager no pertenecía al protocolo que los recibía.
+
+La revisión automática examinó 71 fuentes Swift/Python, incluyendo los scripts de evidencia, sin coincidencias de patrones de secretos. Comprobó instalación en ambos inicializadores, propiedad del adaptador, handler OSC 52, ausencia de fallback de clipboard/enlaces, hash de bytes y revalidación antes de persistir decisiones. `git diff --check` pasa. No se añadieron consultas a base de datos ni I/O por variable de entorno: el snapshot se lee una vez al inspeccionar y otra tras el diálogo antes de persistir; las decisiones ya conocidas requieren una lectura. La reproducción de las cuatro tandas anteriores también pasa.
+
+Límites: la cancelación y revalidación descartan resultados; no interrumpen syscalls ya ejecutándose. Los frames OSC pueden seguir ocupando el buffer del parser antes de llegar al handler; esta tanda controla acceso al portapapeles, no todo el RSS del parser. La allowlist regula el lanzamiento de enlaces por la app, no redirecciones de un navegador ni el comportamiento de un cliente de correo. La confianza fija el contenido JSON inspeccionado, no congela el resto de archivos del proyecto. Se renueva al abrir/reiniciar un terminal; cambiar el archivo no reinicia procesos activos. Los tests de gesto comprueban la política y el fixture nativo usa callbacks controlados, sin automatización de clics en una ventana de la app.
+
+Evidencia: `/tmp/notchly-batch5-tests-final.log`, `/tmp/notchly-batch5-python.log`, `/tmp/notchly-batch5-debug-final.log`, `/tmp/notchly-batch5-release-final.log`, `/tmp/notchly-batch5-native-final.log`, `/tmp/notchly-batch5-audit.log`, `/tmp/notchly-batch5-security.json` y `/tmp/notchly-batch5-review.diff`. Permanecen pendientes la retención de tareas, distribución/CI y las mediciones gráficas de la auditoría global.
 
 ## Resultados de verificación de la auditoría inicial
 
@@ -261,13 +290,13 @@ Manipular los nodos XML por versión o limitar el match a un solo item. Verifica
 
 `TerminalManager.swift:1080` sanea el pegado del menú contextual, pero no sobrescribe `paste(_:)`. Cmd+V hereda el método de SwiftTerm 1.12.0 en `MacTerminalView.swift:1861`, que envía contenido sin ese saneamiento. El menú contextual, por su parte, envía el texto directamente y omite bracketed paste; puede ejecutar líneas que Cmd+V habría protegido como un único pegado. Unificar ambas rutas preservando el pegado protegido es una corrección concreta.
 
-SwiftTerm procesa OSC 52 en `Terminal.swift:1733` y escribe en el portapapeles mediante `MacLocalTerminalView.swift:107`. Por tanto, un proceso, incluido un comando remoto por SSH, puede sustituir el portapapeles sin gesto de copia. Es una función legítima de terminal que necesita una política visible: desactivada, permiso explícito o aceptación de ese comportamiento. No se tocó el portapapeles real durante las pruebas.
+La auditoría inicial relacionó el parser OSC 52 de `Terminal.swift` con el callback de portapapeles de `MacLocalTerminalView.swift`. El fixture de la quinta tanda corrigió esa conclusión: SwiftTerm 1.12.0 para macOS no reenviaba el callback del núcleo al delegado de vista, por lo que no se demostró una escritura efectiva en el portapapeles de esta app. La quinta tanda establece explícitamente el bloqueo decidido por el usuario, interceptando OSC 52 antes del decoder y rechazando también el callback de vista. La copia manual sigue disponible. No se leyó ni modificó el portapapeles del sistema en el fixture.
 
-`requestOpenLink` en `TerminalManager.swift:1451` exige Cmd, pero acepta cualquier esquema de URL recibido por OSC 8. La lista de prefijos del detector de texto no restringe ese callback. Definir esquemas permitidos y cómo confirmar archivos o aplicaciones locales evita delegar todo contenido de terminal a Launch Services.
+El método `requestOpenLink` de TerminalManager no era un callback de `LocalProcessTerminalViewDelegate`, por lo que no controlaba el delegado real de enlaces de SwiftTerm. Ese delegado usaba la apertura por defecto de la librería. El método preexistente del manager se conserva como wrapper del adaptador protegido, sin apertura independiente. La quinta tanda instala un adaptador en `terminalDelegate`, valida http/https/mailto y exige gesto explícito sobre el terminal vivo. Los esquemas de aplicaciones, file, datos y scripts se rechazan en enlaces. Las acciones explícitas sobre rutas locales usan URL de archivo local, sin autoridades remotas.
 
 ### Confianza y permisos del sistema
 
-La confianza de `.notchy.json` se conserva por ruta y cubre cambios futuros de su comando y variables, según `ProjectConfig.swift:61`. Es una política de confianza en el proyecto completo. Si se desea confiar solo en el contenido revisado, hay que guardar una huella y volver a solicitar confianza cuando cambie. No tratar ese cambio de producto como un fix silencioso.
+La línea base conservaba la confianza de `.notchy.json` por ruta, cubriendo también cambios posteriores del archivo. La quinta tanda vincula aprobación y rechazo a ruta canónica y SHA-256 de los bytes inspeccionados. Un contenido diferente vuelve a pedir aprobación en la siguiente creación/reinicio del terminal; las decisiones legacy sin huella no autorizan contenido automáticamente. La confianza del JSON no verifica archivos o scripts a los que ese comando haga referencia.
 
 La app no está sandboxed y solicita Full Disk Access. Su función de terminal justifica ejecutar comandos del usuario, pero FDA amplía también el alcance de esos procesos. Mantener el permiso opcional y revisar si basta acceso selectivo para los flujos que lo usan. No se verificó un bypass de TCC.
 

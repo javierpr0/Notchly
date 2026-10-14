@@ -190,3 +190,21 @@ Resultado de la cuarta tanda: 207 tests Swift y nueve tests Python pasan. Builds
 Revisión de identidad: cada apertura del mismo archivo recibe un UUID diferente y el contenido visible queda asociado a esa apertura. Una tarea cancelada se rechaza antes de modificar el token vigente. La regresión de reapertura está en la suite.
 
 Ajuste de ejecución final: un lanzamiento de tests coincidió con el final del build Release y falló por `build.db` bloqueado. Release terminó correctamente. Se verifica su salida antes de relanzar la suite secuencialmente; no se cambia código ni se omite la suite.
+
+
+### Quinta tanda autorizada
+
+El usuario autorizó proteger OSC 52, restringir esquemas URL y renovar confianza, con tests/build y commit de cambios sólidos. Confirmó bloquear OSC 52 y admitir solo http, https y mailto. Se mantiene copia manual y navegación explícita de archivos locales. No se añade permiso por terminal ni nuevos esquemas.
+
+La configuración se aprueba por ruta canónica y SHA-256 de los bytes exactos leídos (máximo 64 KiB). Cambios de command, shell, env, campos desconocidos o formato vuelven a requerir aprobación. Las decisiones antiguas sin huella no se convierten en aprobación automática. Rechazar una versión no silencia una versión diferente. Se aplicará siempre el snapshot inspeccionado, nunca datos releídos sin aprobación. La comprobación ocurre al crear/reiniciar terminales; no reinicia procesos ya ejecutándose.
+
+- [x] Inspeccionar el callback real de SwiftTerm y verificar OSC 52 y el delegado de enlaces con un fixture aislado.
+- [x] Bloquear OSC 52 antes del decoder, conservar copia manual y reenviar intactos teclado, resize, CWD y demás callbacks nativos.
+- [x] Compartir allowlist y validación de URL entre links OSC 8, detección implícita y rutas sin esquema; exigir clic explícito en el terminal vivo.
+- [x] Persistir confianza y rechazo por ruta+huella, renovar decisiones legacy, revalidar tras el diálogo y descartar solicitudes canceladas/obsoletas.
+- [x] Regresiones negativas y de concurrencia con datos temporales, fixture del delegado real sin tocar portapapeles ni abrir apps, suite Swift/Python, builds Debug/Release secuenciales y análisis de seguridad.
+- [x] Revisar diff e identidad Git para el commit autorizado, sin push.
+
+Resultado de la quinta tanda: 228 tests Swift y nueve Python pasan. Debug/Release secuenciales, sin nuevos warnings. Fixture con SwiftTerm real, ocho callbacks y PTY de envío/resize correctos. OSC 52 bloqueado explícitamente, allowlist aplicada al delegado real y confianza por huella con revalidación. Se corrigió en el informe la interpretación inicial del puente OSC 52 en macOS 1.12.0. Diff y seguridad revisados para el commit autorizado; sin push.
+
+Revisión final de contexto: el caller comprueba también presencia del panel, estado despierto y generación del modelo antes de pedir/aplicar configuración, con regresión de cierre, reinicio y sleep durante aprobación.

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import CryptoKit
 import os
 
 private nonisolated let logger = Logger(subsystem: "com.emac.notchly", category: "ProjectConfig")
@@ -22,9 +23,9 @@ private nonisolated let logger = Logger(subsystem: "com.emac.notchly", category:
 /// run arbitrary commands. Cloning a repo with a malicious `.notchy.json` would
 /// otherwise allow code execution as soon as Notchly opens the directory, so
 /// each project must be explicitly trusted by the user before its config is
-/// applied. Trust is persisted by canonical path; defaults (no .notchy.json)
+/// applied. Trust is persisted by canonical path and content fingerprint; defaults (no .notchy.json)
 /// require no prompt.
-nonisolated struct ProjectConfig: Codable, Sendable {
+nonisolated struct ProjectConfig: Codable, Equatable, Sendable {
     var shell: String?
     var command: String?
     var env: [String: String]?
@@ -33,101 +34,103 @@ nonisolated struct ProjectConfig: Codable, Sendable {
     /// only use this when they have already verified the project is trusted
     /// (e.g. via `ProjectTrustStore.loadTrustedConfig(from:)`).
     static func loadRaw(from directory: String) -> ProjectConfig? {
-        let path = (directory as NSString).appendingPathComponent(".notchy.json")
-        guard let data = try? BoundedFileIO.read(at: URL(fileURLWithPath: path), maxBytes: 64 * 1024) else { return nil }
+        inspect(from: directory)?.config
+    }
+
+    static func inspect(from directory: String) -> ProjectConfigSnapshot? {
+        let canonical = URL(fileURLWithPath: directory).standardizedFileURL.resolvingSymlinksInPath().path
+        let file = URL(fileURLWithPath: canonical).appendingPathComponent(".notchy.json")
+        guard let data = try? BoundedFileIO.read(at: file, maxBytes: 64 * 1024) else { return nil }
         do {
-            return try JSONDecoder().decode(ProjectConfig.self, from: data)
+            let config = try JSONDecoder().decode(ProjectConfig.self, from: data)
+            let fingerprint = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            return ProjectConfigSnapshot(canonicalDirectory: canonical, fingerprint: fingerprint, config: config)
         } catch {
             logger.error("Failed to decode .notchy.json: \(error.localizedDescription)")
             return nil
         }
     }
+
 }
 
+nonisolated struct ProjectConfigSnapshot: Equatable, Sendable {
+    let canonicalDirectory: String
+    let fingerprint: String
+    let config: ProjectConfig
+}
+
+nonisolated enum ProjectTrustDecision: Equatable { case trust, skip, dismiss }
+
 enum ProjectTrustStore {
-    private static let trustedKey = "trustedProjectPaths"
-    private static let dismissedKey = "dismissedProjectPaths"
+    static let trustedKey = "trustedProjectConfigFingerprints"
+    static let dismissedKey = "dismissedProjectConfigFingerprints"
+    private static var isPrompting = false
 
-    /// Returns the project's config only if the user has trusted it. If a
-    /// `.notchy.json` exists but the project is untrusted, prompts the user
-    /// once (modally) and persists the answer. Repeated rejections suppress
-    /// the prompt.
     @MainActor
-    static func loadTrustedConfig(from directory: String, isCurrent: () -> Bool = { true }) async -> ProjectConfig? {
-        let inspected = await Task.detached(priority: .userInitiated) {
-            (canonicalPath(directory), ProjectConfig.loadRaw(from: directory))
-        }.value
-        guard isCurrent(), let raw = inspected.1 else { return nil }
-        let canonical = inspected.0
+    static func loadTrustedConfig(from directory: String, defaults: UserDefaults = .standard,
+                                  prompt: (@MainActor (ProjectConfigSnapshot) async -> ProjectTrustDecision)? = nil,
+                                  isCurrent: () -> Bool = { true }) async -> ProjectConfig? {
+        guard !Task.isCancelled, isCurrent() else { return nil }
+        let inspected = await Task.detached(priority: .userInitiated) { ProjectConfig.inspect(from: directory) }.value
+        guard !Task.isCancelled, isCurrent(), let snapshot = inspected else { return nil }
+        let canonical = snapshot.canonicalDirectory
+        if fingerprints(in: defaults, key: trustedKey)[canonical] == snapshot.fingerprint { return snapshot.config }
+        if fingerprints(in: defaults, key: dismissedKey)[canonical] == snapshot.fingerprint { return nil }
+        guard !isPrompting else { return nil }
+        isPrompting = true
+        defer { isPrompting = false }
 
-        if isTrusted(canonical) {
-            return raw
+        let response: ProjectTrustDecision
+        if let prompt { response = await prompt(snapshot) }
+        else { response = showPrompt(for: snapshot) }
+        guard !Task.isCancelled, isCurrent() else { return nil }
+        let rechecked = await Task.detached(priority: .userInitiated) { ProjectConfig.inspect(from: directory) }.value
+        guard !Task.isCancelled, isCurrent(), rechecked == snapshot else { return nil }
+
+        var trusted = fingerprints(in: defaults, key: trustedKey)
+        var dismissed = fingerprints(in: defaults, key: dismissedKey)
+        switch response {
+        case .trust:
+            trusted[canonical] = snapshot.fingerprint
+            dismissed.removeValue(forKey: canonical)
+        case .dismiss:
+            trusted.removeValue(forKey: canonical)
+            dismissed[canonical] = snapshot.fingerprint
+        case .skip:
+            return nil
         }
-        if isDismissed(canonical) { return nil }
+        defaults.set(trusted, forKey: trustedKey)
+        defaults.set(dismissed, forKey: dismissedKey)
+        return response == .trust ? snapshot.config : nil
+    }
 
+    @MainActor
+    static func revokeTrust(for directory: String, defaults: UserDefaults = .standard) async {
+        let canonical = await Task.detached {
+            URL(fileURLWithPath: directory).standardizedFileURL.resolvingSymlinksInPath().path
+        }.value
+        var trusted = fingerprints(in: defaults, key: trustedKey)
+        trusted.removeValue(forKey: canonical)
+        defaults.set(trusted, forKey: trustedKey)
+    }
 
+    private static func fingerprints(in defaults: UserDefaults, key: String) -> [String: String] {
+        defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+    }
+
+    private static func showPrompt(for snapshot: ProjectConfigSnapshot) -> ProjectTrustDecision {
         let alert = NSAlert()
-        alert.messageText = "Trust this project's launch config?"
-        alert.informativeText = trustPromptBody(for: directory, config: raw)
+        alert.messageText = "Trust this version of the project's launch config?"
+        alert.informativeText = trustPromptBody(for: snapshot.canonicalDirectory, config: snapshot.config)
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Trust & Apply")
         alert.addButton(withTitle: "Open Without Config")
-        alert.addButton(withTitle: "Don't Ask Again")
-
-        let response = alert.runModal()
-        switch response {
-        case .alertFirstButtonReturn:
-            addTrusted(canonical)
-            return raw
-        case .alertSecondButtonReturn:
-            return nil
-        case .alertThirdButtonReturn:
-            addDismissed(canonical)
-            return nil
-        default:
-            return nil
+        alert.addButton(withTitle: "Don't Ask Again for This Version")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .trust
+        case .alertThirdButtonReturn: return .dismiss
+        default: return .skip
         }
-    }
-
-    @MainActor
-    static func revokeTrust(for directory: String) async {
-        let canonical = await Task.detached { canonicalPath(directory) }.value
-        var trusted = trustedSet()
-        trusted.remove(canonical)
-        UserDefaults.standard.set(Array(trusted), forKey: trustedKey)
-    }
-
-    private nonisolated static func canonicalPath(_ directory: String) -> String {
-        let url = URL(fileURLWithPath: directory).standardizedFileURL
-        return url.resolvingSymlinksInPath().path
-    }
-
-    private static func trustedSet() -> Set<String> {
-        Set((UserDefaults.standard.stringArray(forKey: trustedKey) ?? []))
-    }
-
-    private static func dismissedSet() -> Set<String> {
-        Set((UserDefaults.standard.stringArray(forKey: dismissedKey) ?? []))
-    }
-
-    private static func isTrusted(_ canonical: String) -> Bool {
-        trustedSet().contains(canonical)
-    }
-
-    private static func isDismissed(_ canonical: String) -> Bool {
-        dismissedSet().contains(canonical)
-    }
-
-    private static func addTrusted(_ canonical: String) {
-        var trusted = trustedSet()
-        trusted.insert(canonical)
-        UserDefaults.standard.set(Array(trusted), forKey: trustedKey)
-    }
-
-    private static func addDismissed(_ canonical: String) {
-        var dismissed = dismissedSet()
-        dismissed.insert(canonical)
-        UserDefaults.standard.set(Array(dismissed), forKey: dismissedKey)
     }
 
     private static func trustPromptBody(for directory: String, config: ProjectConfig) -> String {
@@ -144,7 +147,7 @@ enum ProjectTrustStore {
             }
         }
         lines.append("")
-        lines.append("Untrusted .notchy.json files can run arbitrary code. Only trust projects you wrote or audited.")
+        lines.append("Untrusted .notchy.json files can run arbitrary code. Only trust configurations you wrote or audited. Changes require approval again.")
         return lines.joined(separator: "\n")
     }
 

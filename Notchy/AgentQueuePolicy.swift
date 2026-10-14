@@ -1,0 +1,242 @@
+import Foundation
+import Darwin
+
+nonisolated enum ManagedAgentKind: String, Codable {
+    case claude
+    case openCode
+
+    var command: String { self == .claude ? "claude" : "opencode" }
+}
+
+nonisolated struct ManagedAgentLaunch: Equatable {
+    let kind: ManagedAgentKind
+    let arguments: [String]
+
+    static func parse(_ command: String) -> ManagedAgentLaunch? {
+        let words = command.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard let first = words.first else { return nil }
+        let kind: ManagedAgentKind
+        let allowed: Set<String>
+        switch first {
+        case "claude":
+            kind = .claude
+            allowed = ["--continue", "--resume", "--chrome", "--dangerously-skip-permissions"]
+        case "opencode":
+            kind = .openCode
+            allowed = ["--continue"]
+        default: return nil
+        }
+        let arguments = Array(words.dropFirst())
+        guard arguments.allSatisfy(allowed.contains) else { return nil }
+        return ManagedAgentLaunch(kind: kind, arguments: arguments)
+    }
+}
+
+nonisolated enum AgentQueuePhase: String {
+    case unmanaged, starting, ready, working, waiting, submitted, stopped
+}
+
+nonisolated struct AgentPromptSnapshot {
+    var processVerified: Bool
+    var processRunning: Bool
+    var bracketedPaste: Bool
+    var emptyPrompt: Bool
+    var working: Bool
+    var waiting: Bool
+    var body: String
+
+    var isReady: Bool {
+        processVerified && processRunning && bracketedPaste && emptyPrompt && !working && !waiting
+    }
+}
+
+nonisolated struct AgentQueueEndpoint {
+    let paneId: UUID
+    let instanceId: UUID
+    let phase: AgentQueuePhase
+    let snapshot: AgentPromptSnapshot
+
+    var canSend: Bool { phase == .ready && snapshot.isReady }
+}
+
+nonisolated struct AgentQueueChannel {
+    private(set) var phase: AgentQueuePhase = .starting
+    private var readySince: TimeInterval?
+    private var readyBody: String?
+    private var submittedBody: String?
+    private var observedActivity = false
+    var needsConfirmation: Bool { readySince != nil }
+    static let readyDelay: TimeInterval = 0.3
+    static let completionDelay: TimeInterval = 3
+
+    mutating func observe(_ snapshot: AgentPromptSnapshot, now: TimeInterval) -> Bool {
+        guard snapshot.processRunning else {
+            phase = .stopped
+            readySince = nil
+            return false
+        }
+        guard snapshot.processVerified else {
+            phase = .starting
+            readySince = nil
+            return false
+        }
+        if snapshot.working || snapshot.waiting {
+            if submittedBody != nil { observedActivity = true }
+            phase = snapshot.working ? .working : .waiting
+            readySince = nil
+            return false
+        }
+        guard snapshot.isReady else {
+            phase = submittedBody == nil ? .starting : .submitted
+            readySince = nil
+            return false
+        }
+        if let submittedBody, !observedActivity && submittedBody == snapshot.body {
+            phase = .submitted
+            readySince = nil
+            return false
+        }
+        phase = submittedBody == nil ? .starting : .submitted
+        if readySince == nil || readyBody != snapshot.body {
+            readySince = now
+            readyBody = snapshot.body
+        }
+        let delay = submittedBody == nil ? Self.readyDelay : Self.completionDelay
+        guard now - readySince! >= delay else { return false }
+        let completed = submittedBody != nil
+        submittedBody = nil
+        observedActivity = false
+        phase = .ready
+        return completed
+    }
+
+    mutating func cancelled() {
+        guard submittedBody != nil else { return }
+        observedActivity = true
+        readySince = nil
+        phase = .submitted
+    }
+
+    mutating func submitted(snapshot: AgentPromptSnapshot) {
+        submittedBody = snapshot.body
+        observedActivity = false
+        readySince = nil
+        phase = .submitted
+    }
+}
+
+nonisolated enum AgentPromptPolicy {
+    static func emptyPrompt(kind: ManagedAgentKind, row: String, cursorColumn: Int) -> Bool {
+        let characters = Array(row)
+        guard cursorColumn >= 0 else { return false }
+        let position = min(cursorColumn, characters.count)
+        let border = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "│┃▏"))
+        let before = String(characters.prefix(position)).trimmingCharacters(in: border)
+        let after = String(characters.dropFirst(position)).trimmingCharacters(in: border)
+        switch kind {
+        case .claude:
+            return before == "❯" && (after.isEmpty || (after.hasPrefix("Try \"") && after.hasSuffix("\"")))
+        case .openCode:
+            return before.isEmpty && (after == "Ask anything..." || after == "Ask anything…"
+                || ((after.hasPrefix("Ask anything... \"") || after.hasPrefix("Ask anything… \"")) && after.hasSuffix("\"")))
+        }
+    }
+
+    static func packet(for prompt: String) -> String? {
+        let safe = ShellSafety.sanitizePastedText(prompt).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !safe.isEmpty else { return nil }
+        return TerminalPastePolicy.packet(for: safe, bracketed: true).map { $0 + "\r" }
+    }
+}
+
+nonisolated enum AgentLaunchError: LocalizedError {
+    case unavailable
+    var errorDescription: String? { "Could not resolve a supported agent executable from the login environment." }
+}
+
+nonisolated struct ResolvedAgentLaunch {
+    let request: ManagedAgentLaunch
+    let executable: String
+    let environment: [String]
+    let processExecutables: Set<String>
+
+    static func resolve(_ request: ManagedAgentLaunch, shell: String, directory: String,
+                        extraEnvironment: [String: String]? = nil,
+                        loginEnvironment: [String: String]? = nil) throws -> ResolvedAgentLaunch {
+        let marker = "NOTCHLY-" + UUID().uuidString
+        let command = "/usr/bin/printf '\\0\(marker)\\0'; /usr/bin/env -0; /usr/bin/printf '\\0END-\(marker)\\0'"
+        let result = try ProcessRunner.run(executable: URL(fileURLWithPath: shell),
+                                           arguments: ["--login", "-i", "-c", command],
+                                           directory: URL(fileURLWithPath: directory), environment: loginEnvironment)
+        guard result.status == 0,
+              let start = result.output.range(of: "\0\(marker)\0"),
+              let end = result.output.range(of: "\0END-\(marker)\0", range: start.upperBound..<result.output.endIndex) else {
+            throw AgentLaunchError.unavailable
+        }
+        var environment: [String: String] = [:]
+        for entry in result.output[start.upperBound..<end.lowerBound].split(separator: "\0") {
+            guard let separator = entry.firstIndex(of: "=") else { continue }
+            environment[String(entry[..<separator])] = String(entry[entry.index(after: separator)...])
+        }
+        for (key, value) in extraEnvironment ?? [:] where ShellSafety.isSafeEnvKey(key) {
+            environment[key] = value
+        }
+        environment["TERM"] = "xterm-256color"
+        environment["TERM_PROGRAM"] = "Apple_Terminal"
+        environment["LANG"] = environment["LANG"] ?? "en_US.UTF-8"
+        let directories = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        func executable(named name: String) throws -> String {
+            for directory in directories {
+                let url = URL(fileURLWithPath: directory).appendingPathComponent(name).resolvingSymlinksInPath()
+                if FileManager.default.isExecutableFile(atPath: url.path),
+                   (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                    return url.path
+                }
+            }
+            throw AgentLaunchError.unavailable
+        }
+        let path = try executable(named: request.kind.command)
+        guard !AgentProcessProbe.isShell(path) else { throw AgentLaunchError.unavailable }
+        let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+        defer { try? handle.close() }
+        let header = String(decoding: try handle.read(upToCount: 512) ?? Data(), as: UTF8.self)
+        var processPaths: Set<String> = [path]
+        if header.hasPrefix("#!") {
+            let words = header.dropFirst(2).split(separator: "\n").first?.split(whereSeparator: { $0.isWhitespace }).map(String.init) ?? []
+            guard let interpreter = words.first else { throw AgentLaunchError.unavailable }
+            let name = (interpreter as NSString).lastPathComponent
+            if name == "env", words.count == 2, ["node", "bun"].contains(words[1]) {
+                processPaths = [try executable(named: words[1])]
+            } else if ["node", "bun"].contains(name), interpreter.hasPrefix("/") {
+                processPaths = [URL(fileURLWithPath: interpreter).resolvingSymlinksInPath().path]
+            } else {
+                throw AgentLaunchError.unavailable
+            }
+        }
+        return ResolvedAgentLaunch(request: request, executable: path,
+                                   environment: environment.map { "\($0.key)=\($0.value)" },
+                                   processExecutables: processPaths)
+    }
+}
+
+nonisolated enum AgentProcessProbe {
+    static func isShell(_ path: String) -> Bool {
+        ["sh", "zsh", "bash", "fish", "dash", "ksh", "csh", "tcsh", "pwsh"]
+            .contains((path as NSString).lastPathComponent)
+    }
+
+    static func foregroundShell(pid: pid_t, descriptor: Int32) -> Bool {
+        guard pid > 0, descriptor >= 0, tcgetpgrp(descriptor) == pid else { return false }
+        var buffer = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return false }
+        return isShell(String(cString: buffer))
+    }
+
+    static func verified(pid: pid_t, descriptor: Int32, executables: Set<String>) -> Bool {
+        guard pid > 0, descriptor >= 0, tcgetpgrp(descriptor) == pid else { return false }
+        var buffer = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return false }
+        let path = String(cString: buffer)
+        return !isShell(path) && executables.contains(path)
+    }
+}

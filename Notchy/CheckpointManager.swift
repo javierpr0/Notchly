@@ -1,9 +1,9 @@
 import Foundation
 import os
 
-private let logger = Logger(subsystem: "com.notchly", category: "CheckpointManager")
+private nonisolated let logger = Logger(subsystem: "com.notchly", category: "CheckpointManager")
 
-struct Checkpoint: Identifiable {
+nonisolated struct Checkpoint: Identifiable, Sendable {
     let id: String          // full ref name
     let date: Date
     let commitHash: String
@@ -21,7 +21,7 @@ struct Checkpoint: Identifiable {
     }
 }
 
-enum CheckpointError: LocalizedError {
+nonisolated enum CheckpointError: LocalizedError {
     case gitFailed(String)
     case notAGitRepo
 
@@ -33,7 +33,18 @@ enum CheckpointError: LocalizedError {
     }
 }
 
-class CheckpointManager {
+nonisolated struct CheckpointProject: Sendable {
+    let id: UUID
+    let name: String
+    let directory: String
+}
+
+nonisolated struct CheckpointAvailability: Sendable {
+    let isRepository: Bool
+    let latest: Checkpoint?
+}
+
+nonisolated final class CheckpointManager {
     static let shared = CheckpointManager()
 
     private let refPrefix = "refs/Notchy-snapshots"
@@ -44,56 +55,15 @@ class CheckpointManager {
         return f
     }()
 
-    /// `static let` rather than a lazy instance property: checkpoint work runs
-    /// on detached tasks, and a lazy var initialized from two threads at once
-    /// is a data race. Static initialization is thread-safe and still one-shot.
-    private static let gitPath: String = {
-        // Honor the user's PATH first (e.g. asdf, mise, brew shims, custom installs),
-        // then fall back to common system locations.
-        if let envPath = ProcessInfo.processInfo.environment["PATH"] {
-            for dir in envPath.split(separator: ":").map(String.init) {
-                let candidate = (dir as NSString).appendingPathComponent("git")
-                if FileManager.default.isExecutableFile(atPath: candidate) {
-                    return candidate
-                }
-            }
-        }
-        let candidates = ["/opt/homebrew/bin/git", "/usr/local/bin/git", "/usr/bin/git"]
-        for path in candidates {
-            if FileManager.default.isExecutableFile(atPath: path) {
-                return path
-            }
-        }
-        return "/usr/bin/git"
-    }()
+    private let gitCommand: GitRunner.Command
+
+    init(gitCommand: @escaping GitRunner.Command = GitRunner.run) {
+        self.gitCommand = gitCommand
+    }
 
     @discardableResult
     private func git(_ args: [String], in directory: String, environment: [String: String]? = nil) throws -> String {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: Self.gitPath)
-        process.arguments = args
-        process.currentDirectoryURL = URL(fileURLWithPath: directory)
-        if let environment {
-            var env = ProcessInfo.processInfo.environment
-            env.merge(environment) { _, new in new }
-            process.environment = env
-        }
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        process.standardOutput = outPipe
-        process.standardError = errPipe
-        try process.run()
-        process.waitUntilExit()
-
-        let output = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-
-        if process.terminationStatus != 0 {
-            let errOutput = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            throw CheckpointError.gitFailed(errOutput.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-
-        return output
+        try gitCommand(args, directory, environment)
     }
 
     /// Creates a checkpoint by capturing the full working tree as a git commit stored under a custom ref.
@@ -178,6 +148,71 @@ class CheckpointManager {
             return Checkpoint(id: refName, date: date, commitHash: hash)
         }
         .sorted { $0.date > $1.date }
+    }
+
+    func availability(for projects: [CheckpointProject],
+                      repositoryHint: (String) -> String = CheckpointManager.repositoryHint) -> [UUID: CheckpointAvailability] {
+        var hints: [String: String] = [:]
+        var present: [String: Bool] = [:]
+        let groups = Dictionary(grouping: projects) { project in
+            if let hint = hints[project.directory] { return hint }
+            var isDirectory: ObjCBool = false
+            present[project.directory] = FileManager.default.fileExists(atPath: project.directory, isDirectory: &isDirectory) && isDirectory.boolValue
+            let hint = repositoryHint(project.directory)
+            hints[project.directory] = hint
+            return hint
+        }
+        var result: [UUID: CheckpointAvailability] = [:]
+        for (repository, group) in groups {
+            let valid = (try? git(["rev-parse", "--git-dir"], in: repository)) != nil
+            let output = valid ? (try? git(["for-each-ref", "--format=%(refname) %(objectname:short)", refPrefix + "/"],
+                                         in: repository)) ?? "" : ""
+            let requestedPrefixes = Set(group.map { refPrefix + "/" + Self.sanitizeRefComponent($0.name) + "/" })
+            var latest: [String: Checkpoint] = [:]
+            for line in output.split(separator: "\n") {
+                let parts = line.split(separator: " ", maxSplits: 1)
+                guard parts.count == 2, let separator = parts[0].lastIndex(of: "/") else { continue }
+                let prefix = String(parts[0][...separator])
+                guard requestedPrefixes.contains(prefix),
+                      let date = Self.dateFormatter.date(from: String(parts[0][parts[0].index(after: separator)...])) else { continue }
+                if latest[prefix] == nil || latest[prefix]!.date < date {
+                    latest[prefix] = Checkpoint(id: String(parts[0]), date: date, commitHash: String(parts[1]))
+                }
+            }
+            for project in group {
+                let prefix = refPrefix + "/" + Self.sanitizeRefComponent(project.name) + "/"
+                result[project.id] = CheckpointAvailability(isRepository: valid && present[project.directory] == true,
+                                                              latest: present[project.directory] == true ? latest[prefix] : nil)
+            }
+        }
+        return result
+    }
+
+    static func repositoryHint(_ directory: String) -> String {
+        var candidate = URL(fileURLWithPath: directory).standardizedFileURL.resolvingSymlinksInPath()
+        while candidate.path != "/" {
+            let marker = candidate.appendingPathComponent(".git")
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: marker.path, isDirectory: &isDirectory) {
+                var gitDirectory = marker
+                if !isDirectory.boolValue {
+                    guard let data = try? BoundedFileIO.read(at: marker, maxBytes: 4096),
+                          let raw = String(data: data, encoding: .utf8), raw.hasPrefix("gitdir: ") else { return candidate.path }
+                    let path = String(raw.dropFirst(8)).trimmingCharacters(in: .whitespacesAndNewlines)
+                    gitDirectory = path.hasPrefix("/") ? URL(fileURLWithPath: path) : candidate.appendingPathComponent(path)
+                }
+                if let data = try? BoundedFileIO.read(at: gitDirectory.appendingPathComponent("commondir"), maxBytes: 4096),
+                   let raw = String(data: data, encoding: .utf8) {
+                    let common = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !common.isEmpty {
+                        gitDirectory = common.hasPrefix("/") ? URL(fileURLWithPath: common) : gitDirectory.appendingPathComponent(common)
+                    }
+                }
+                return gitDirectory.standardizedFileURL.resolvingSymlinksInPath().path
+            }
+            candidate.deleteLastPathComponent()
+        }
+        return URL(fileURLWithPath: directory).standardizedFileURL.path
     }
 
     /// Restores a checkpoint by checking out all files from its tree into the working directory.

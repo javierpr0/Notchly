@@ -79,10 +79,12 @@ class SessionStore {
     var isShowingDialog: Bool { dialogRegistry.isVisible }
     var showCommandPalette = false
     /// Non-nil while the inline file preview overlay is open (⌘-click on a path).
-    var filePreview: FilePreviewRequest?
+    var filePreviewEpoch = UUID()
+    var filePreview: FilePreviewRequest? { didSet { filePreviewEpoch = UUID() } }
     var currentTheme: TerminalTheme = TerminalTheme.theme(forId: TerminalManager.shared.currentThemeId)
 
     /// The most recent checkpoint for the active session, used to show the undo button
+    private var checkpointRefreshID = UUID()
     var lastCheckpoint: Checkpoint?
     /// Project name associated with lastCheckpoint
     var lastCheckpointProjectName: String?
@@ -129,6 +131,7 @@ class SessionStore {
     /// Set once the first successful file write has retired the legacy
     /// UserDefaults blob.
     private var hasMigratedLegacyStore = false
+    private var persistenceIsReadOnly = false
     /// Overlay owners keeping the panel open across resign-key. Views report
     /// through `setDialogVisible(_:owner:)` instead of writing a shared Bool.
     private var dialogRegistry = DialogVisibilityRegistry()
@@ -148,11 +151,16 @@ class SessionStore {
     /// flicker must not accumulate detached sleepers.
     private var completionTransitionTasks: [UUID: Task<Void, Never>] = [:]
 
+    private let sessionFiles = SessionFileStore()
+    private var isRestoringSessions = true
+
     init() {
-        restoreSessions()
         requestNotificationPermission()
-        if sessions.isEmpty {
-            createQuickSession()
+        Task {
+            await restoreSessions()
+            isRestoringSessions = false
+            if sessions.isEmpty { createQuickSession() }
+            else { persistSessions() }
         }
     }
 
@@ -186,19 +194,118 @@ class SessionStore {
         TerminalManager.shared.sendCommand(to: paneId, command: "")
     }
 
+    // MARK: - Agent task queue and notch actions
+
+    private var agentQueuePhases: [UUID: AgentQueuePhase] = [:]
+
+    var canEnqueueTask: Bool {
+        guard let paneId = activeSession?.focusedPaneId, let phase = agentQueuePhases[paneId] else { return false }
+        return phase != .unmanaged && phase != .stopped && TerminalManager.shared.managedAgentInstance(for: paneId) != nil
+    }
+
+    @discardableResult
+    func enqueueTask(_ prompt: String, for sessionId: UUID? = nil) -> Bool {
+        let id = sessionId ?? activeSessionId
+        guard let id, let index = sessions.firstIndex(where: { $0.id == id }),
+              let endpoint = TerminalManager.shared.agentEndpoint(for: sessions[index].focusedPaneId),
+              endpoint.phase != .stopped, AgentPromptPolicy.packet(for: prompt) != nil else { return false }
+        sessions[index].taskQueue.enqueue(prompt, forPane: endpoint.paneId)
+        startNextQueuedTaskIfPossible(for: id)
+        persistSessions()
+        NotificationCenter.default.post(name: .NotchyNotchStatusChanged, object: nil)
+        return true
+    }
+
+    private func startNextQueuedTaskIfPossible(for sessionId: UUID) {
+        guard let index = sessions.firstIndex(where: { $0.id == sessionId }),
+              !sessions[index].isSleeping,
+              let paneId = sessions[index].taskQueue.tasks.first(where: { $0.state == .queued })?.paneId,
+              let endpoint = TerminalManager.shared.agentEndpoint(for: paneId) else { return }
+        _ = sessions[index].taskQueue.submitNext(to: endpoint) { packet in
+            TerminalManager.shared.sendQueuedPrompt(to: paneId, instanceId: endpoint.instanceId, packet: packet)
+        }
+    }
+
+    func updateAgentQueueState(_ paneId: UUID, instanceId: UUID, phase: AgentQueuePhase, completed: Bool) {
+        guard TerminalManager.shared.managedAgentInstance(for: paneId) == instanceId,
+              let index = sessions.firstIndex(where: { $0.splitRoot.allPaneIds.contains(paneId) }) else { return }
+        agentQueuePhases[paneId] = phase
+        if completed {
+            _ = sessions[index].taskQueue.finishRunning(paneId: paneId, instanceId: instanceId)
+        }
+        if phase == .ready { startNextQueuedTaskIfPossible(for: sessions[index].id) }
+        if completed || sessions[index].taskQueue.runningTask != nil { persistSessions() }
+    }
+
+    func agentDidStop(_ paneId: UUID, instanceId: UUID) {
+        agentQueuePhases.removeValue(forKey: paneId)
+        guard let index = sessions.firstIndex(where: { $0.splitRoot.allPaneIds.contains(paneId) }),
+              let running = sessions[index].taskQueue.runningTask,
+              running.paneId == paneId, running.agentInstanceId == instanceId else { return }
+        _ = sessions[index].taskQueue.cancelRunning()
+        persistSessions()
+    }
+
+    var canLaunchManagedAgent: Bool {
+        guard let paneId = activeSession?.focusedPaneId else { return false }
+        if let phase = agentQueuePhases[paneId], phase != .ready && phase != .stopped { return false }
+        return TerminalManager.shared.canReplaceWithAgent(paneId)
+    }
+
+    func launchManagedAgent(command: String) {
+        guard let index = sessions.firstIndex(where: { $0.id == activeSessionId }),
+              let request = ManagedAgentLaunch.parse(command) else { return }
+        let paneId = sessions[index].focusedPaneId
+        guard TerminalManager.shared.canReplaceWithAgent(paneId) else { return }
+        TerminalManager.shared.setManagedAgent(request, for: paneId)
+        sessions[index].generation += 1
+    }
+
+    func cancelActiveTask() {
+        guard let id = activeSessionId,
+              let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        let running = sessions[index].taskQueue.runningTask
+        let paneId = running?.paneId ?? sessions[index].focusedPaneId
+        if let endpoint = TerminalManager.shared.agentEndpoint(for: paneId),
+           endpoint.snapshot.processVerified, endpoint.snapshot.processRunning,
+           running == nil || running?.agentInstanceId == endpoint.instanceId {
+            TerminalManager.shared.cancelAgentOperation(to: paneId, instanceId: endpoint.instanceId)
+        }
+        _ = sessions[index].taskQueue.cancelRunning()
+        persistSessions()
+    }
+
+    func copyLatestResult() {
+        guard let summary = activeSession?.lastCompletedSummary,
+              !summary.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(summary, forType: .string)
+    }
+
+    func openActiveProject() {
+        guard let session = activeSession else { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath: session.projectPath ?? session.workingDirectory))
+    }
+
     // MARK: - Session Persistence
 
-    private func restoreSessions() {
-        // File store first; fall back to the pre-file UserDefaults blob so
-        // existing installs migrate transparently on this launch.
-        guard let loaded = SessionPersistence.load() ?? SessionPersistence.legacyStore(in: .standard),
-              !loaded.sessions.isEmpty else { return }
-        sessions = loaded.sessions.map { TerminalSession(persisted: $0) }
-        activeSessionId = loaded.activeSessionId ?? sessions.first?.id
-        // Mark all restored sessions as started so terminals launch immediately
-        for i in sessions.indices {
-            sessions[i].hasStarted = true
-            sessions[i].hasBeenSelected = true
+    private func restoreSessions() async {
+        let result = await sessionFiles.load()
+        switch result {
+        case .failure(let error):
+            persistenceIsReadOnly = true
+            logger.error("Session store preserved without modification: \(error.localizedDescription)")
+        case .success(let loaded):
+            guard let loaded, !loaded.sessions.isEmpty else { return }
+            let requested = sessions
+            let selected = activeSessionId
+            var restored = loaded.sessions.map { TerminalSession(persisted: $0) }
+            for index in restored.indices {
+                restored[index].hasStarted = true
+                restored[index].hasBeenSelected = true
+            }
+            sessions = restored + requested
+            activeSessionId = selected ?? loaded.activeSessionId ?? sessions.first?.id
         }
     }
 
@@ -207,6 +314,7 @@ class SessionStore {
         persistDebounceTask?.cancel()
         persistDebounceTask = nil
         persistNow()
+        sessionFiles.flushSync()
     }
 
     /// Schedules a debounced persistence write. Multiple rapid mutations (drag
@@ -224,19 +332,22 @@ class SessionStore {
     }
 
     private func persistNow() {
-        do {
-            try SessionPersistence.save(sessions.map(PersistedSession.init(from:)),
-                                        activeSessionId: activeSessionId)
-        } catch {
-            logger.error("Failed to persist sessions: \(error.localizedDescription, privacy: .public)")
-            return
-        }
-        // First successful file write retires the legacy UserDefaults blob so
-        // there is exactly one source of truth from here on.
-        if !hasMigratedLegacyStore {
-            hasMigratedLegacyStore = true
-            UserDefaults.standard.removeObject(forKey: "persistedSessions")
-            UserDefaults.standard.removeObject(forKey: "activeSessionId")
+        guard !persistenceIsReadOnly, !isRestoringSessions else { return }
+        let snapshot = SessionPersistence.Store(sessions: sessions.map(PersistedSession.init(from:)), activeSessionId: activeSessionId)
+        sessionFiles.save(snapshot) { [weak self] result in
+            guard let self else { return }
+            Task { @MainActor in
+                switch result {
+                case .failure(let error):
+                    logger.error("Failed to persist sessions: \(error.localizedDescription, privacy: .public)")
+                case .success:
+                    if !self.hasMigratedLegacyStore {
+                        self.hasMigratedLegacyStore = true
+                        UserDefaults.standard.removeObject(forKey: "persistedSessions")
+                        UserDefaults.standard.removeObject(forKey: "activeSessionId")
+                    }
+                }
+            }
         }
     }
 
@@ -374,30 +485,27 @@ class SessionStore {
     /// Opens a sibling tab running in a fresh git worktree of the given tab's
     /// repo, so another Claude can work the same project in parallel without
     /// touching the original working tree. No-op (logged) if it isn't a git repo.
-    @discardableResult
-    func createWorktreeSession(from id: UUID) -> Bool {
-        guard let src = sessions.first(where: { $0.id == id }) else { return false }
-        let dir = src.projectPath ?? src.workingDirectory
-        let handle: WorktreeHandle
-        do {
-            handle = try WorktreeManager.shared.createWorktree(forRepoAt: dir, name: src.projectName)
-        } catch {
+    var busyWorktreeSessions: Set<UUID> = []
+
+    func createWorktreeSession(from id: UUID) async {
+        guard let source = sessions.first(where: { $0.id == id }), busyWorktreeSessions.insert(id).inserted else { return }
+        defer { busyWorktreeSessions.remove(id) }
+        let directory = source.projectPath ?? source.workingDirectory
+        let name = source.projectName
+        let result = await Task.detached(priority: .userInitiated) {
+            Result { try WorktreeManager.shared.createWorktree(forRepoAt: directory, name: name) }
+        }.value
+        switch result {
+        case .failure(let error):
             logger.error("Worktree creation failed: \(error.localizedDescription, privacy: .public)")
-            return false
+        case .success(let handle):
+            let session = TerminalSession(projectName: name, projectPath: handle.path, workingDirectory: handle.path,
+                                          started: true, worktreeBranch: handle.branch, worktreeRepoRoot: handle.repoRoot)
+            let insertAt = (sessions.firstIndex(where: { $0.id == id }) ?? sessions.count - 1) + 1
+            sessions.insert(session, at: insertAt)
+            activeSessionId = session.id
+            persistSessions()
         }
-        let session = TerminalSession(
-            projectName: src.projectName,
-            projectPath: handle.path,
-            workingDirectory: handle.path,
-            started: true,
-            worktreeBranch: handle.branch,
-            worktreeRepoRoot: handle.repoRoot
-        )
-        let insertAt = (sessions.firstIndex(where: { $0.id == id }) ?? sessions.count - 1) + 1
-        sessions.insert(session, at: insertAt)
-        activeSessionId = session.id
-        persistSessions()
-        return true
     }
 
     func toggleNotifications(_ id: UUID) {
@@ -493,7 +601,9 @@ class SessionStore {
                 }
                 playSound(named: "taskCompleted")
                 sendNotification(title: title, body: body, sessionId: sessionId)
+                sessions[index].lastCompletedSummary = info?.summary
                 paneCompletionInfo.removeValue(forKey: paneId)
+                persistSessions()
             }
             NotificationCenter.default.post(name: .NotchyNotchStatusChanged, object: nil)
         }
@@ -570,18 +680,25 @@ class SessionStore {
     /// Close tab: removes the session entirely
     /// Refresh the lastCheckpoint for the active session
     func refreshLastCheckpoint() {
+        let refreshID = UUID()
+        checkpointRefreshID = refreshID
         guard let session = activeSession,
-              let dir = session.projectPath else {
+              let dir = session.checkpointDirectory else {
             lastCheckpoint = nil
             lastCheckpointProjectName = nil
             lastCheckpointProjectDir = nil
             return
         }
-        let projectDir = (dir as NSString).deletingLastPathComponent
+        let projectDir = dir
         let projectName = session.projectName
         let sessionId = session.id
-        // `checkpoints` shells out to `git for-each-ref` and blocks on
-        // waitUntilExit. This runs on every tab switch and every panel open, so
+        if lastCheckpointProjectDir != projectDir || lastCheckpointProjectName != projectName {
+            lastCheckpoint = nil
+            lastCheckpointProjectDir = nil
+            lastCheckpointProjectName = nil
+        }
+        // `checkpoints` runs `git for-each-ref` synchronously. This lookup
+        // runs on every tab switch and every panel open, so
         // on main it stalls the UI for as long as git takes on that repo.
         Task.detached(priority: .userInitiated) {
             let latest = CheckpointManager.shared.checkpoints(for: projectName, in: projectDir).first
@@ -589,7 +706,9 @@ class SessionStore {
                 let store = SessionStore.shared
                 // The user may have switched tabs while git ran — a late result
                 // for the previous tab must not overwrite the current one.
-                guard store.activeSessionId == sessionId else { return }
+                guard store.checkpointRefreshID == refreshID, store.activeSessionId == sessionId,
+                      store.activeSession?.checkpointDirectory == projectDir,
+                      store.activeSession?.projectName == projectName else { return }
                 store.lastCheckpoint = latest
                 store.lastCheckpointProjectName = projectName
                 store.lastCheckpointProjectDir = projectDir
@@ -618,8 +737,8 @@ class SessionStore {
     /// Create a checkpoint with progress status
     func createCheckpointForActiveSession() {
         guard let session = activeSession,
-              let dir = session.projectPath else { return }
-        let projectDir = (dir as NSString).deletingLastPathComponent
+              let dir = session.checkpointDirectory else { return }
+        let projectDir = dir
         let projectName = session.projectName
         checkpointStatus = "Saving checkpoint…"
         Task.detached(priority: .userInitiated) {
@@ -638,8 +757,8 @@ class SessionStore {
     /// Create a checkpoint for a specific session by ID
     func createCheckpoint(for sessionId: UUID) {
         guard let session = sessions.first(where: { $0.id == sessionId }),
-              let dir = session.projectPath else { return }
-        let projectDir = (dir as NSString).deletingLastPathComponent
+              let dir = session.checkpointDirectory else { return }
+        let projectDir = dir
         let projectName = session.projectName
         checkpointStatus = "Saving checkpoint…"
         Task.detached(priority: .userInitiated) {
@@ -663,8 +782,8 @@ class SessionStore {
     /// Restore a specific checkpoint for a session
     func restoreCheckpoint(_ checkpoint: Checkpoint, for sessionId: UUID) {
         guard let session = sessions.first(where: { $0.id == sessionId }),
-              let dir = session.projectPath else { return }
-        let projectDir = (dir as NSString).deletingLastPathComponent
+              let dir = session.checkpointDirectory else { return }
+        let projectDir = dir
         checkpointStatus = "Restoring checkpoint…"
         Task.detached(priority: .userInitiated) {
             do {
@@ -767,16 +886,30 @@ class SessionStore {
     /// Closes a tab. When `discardWorktree` is true and the tab is a worktree,
     /// its git worktree and branch are deleted; otherwise they're left on disk.
     func closeSession(_ id: UUID, discardWorktree: Bool = false) {
+        guard !busyWorktreeSessions.contains(id) else { return }
+        if discardWorktree {
+            guard let handle = sessions.first(where: { $0.id == id })?.worktreeHandle else { return }
+            busyWorktreeSessions.insert(id)
+            Task {
+                let result = await Task.detached(priority: .userInitiated) {
+                    Result { try WorktreeManager.shared.discardWorktree(handle) }
+                }.value
+                busyWorktreeSessions.remove(id)
+                switch result {
+                case .failure(let error):
+                    logger.error("Worktree discard aborted; session retained: \(error.localizedDescription)")
+                case .success:
+                    guard sessions.first(where: { $0.id == id })?.worktreeHandle == handle else { return }
+                    closeSession(id)
+                }
+            }
+            return
+        }
         cancelCompletionTransitions(forSession: id)
         dropDialogOwners(forSession: id)
-        if discardWorktree,
-           let s = sessions.first(where: { $0.id == id }),
-           let branch = s.worktreeBranch, let root = s.worktreeRepoRoot {
-            WorktreeManager.shared.discardWorktree(repoRoot: root, path: s.workingDirectory, branch: branch)
-        }
         if let session = sessions.first(where: { $0.id == id }) {
             for paneId in session.splitRoot.allPaneIds {
-                TerminalManager.shared.destroyTerminal(for: paneId)
+                TerminalManager.shared.destroyTerminal(for: paneId, forgetAgent: true)
                 SessionHistoryManager.shared.deleteHistory(for: paneId)
             }
         }
@@ -816,13 +949,15 @@ class SessionStore {
         guard let index = sessions.firstIndex(where: { $0.id == activeSessionId }) else { return }
         let paneId = sessions[index].focusedPaneId
 
-        TerminalManager.shared.destroyTerminal(for: paneId)
+        sessions[index].taskQueue.cancelTasks(forPane: paneId)
+        TerminalManager.shared.destroyTerminal(for: paneId, forgetAgent: true)
         sessions[index].paneStatuses.removeValue(forKey: paneId)
         sessions[index].paneWorkingStartedAt.removeValue(forKey: paneId)
 
         if let newRoot = sessions[index].splitRoot.removing(paneId) {
             sessions[index].splitRoot = newRoot
             sessions[index].focusedPaneId = newRoot.allPaneIds.first ?? sessions[index].focusedPaneId
+            startNextQueuedTaskIfPossible(for: sessions[index].id)
             updateSleepPrevention()
             persistSessions()
         } else {

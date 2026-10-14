@@ -1,0 +1,175 @@
+import XCTest
+
+func readyAgentEndpoint(paneId: UUID = UUID(), instanceId: UUID = UUID()) -> AgentQueueEndpoint {
+    AgentQueueEndpoint(paneId: paneId, instanceId: instanceId, phase: .ready,
+                       snapshot: AgentPromptSnapshot(processVerified: true, processRunning: true,
+                                                     bracketedPaste: true, emptyPrompt: true,
+                                                     working: false, waiting: false, body: "previous response"))
+}
+
+@MainActor
+final class AgentQueuePolicyTests: XCTestCase {
+    func testManagedCommandsRejectShellSyntaxAndUnrecognizedOptions() {
+        for command in ["claude; touch file", "claude && sh", "sh", "claude --print", "opencode run", "$(claude)", "claude --resume abc"] {
+            XCTAssertNil(ManagedAgentLaunch.parse(command), command)
+        }
+        XCTAssertEqual(ManagedAgentLaunch.parse("claude --continue --chrome")?.arguments, ["--continue", "--chrome"])
+        XCTAssertEqual(ManagedAgentLaunch.parse("opencode --continue")?.kind, .openCode)
+    }
+
+    func testEveryReadinessGateBlocksWithoutCallingTransport() {
+        let ready = readyAgentEndpoint()
+        var snapshots = [AgentPromptSnapshot]()
+        var snapshot = ready.snapshot; snapshot.processVerified = false; snapshots.append(snapshot)
+        snapshot = ready.snapshot; snapshot.processRunning = false; snapshots.append(snapshot)
+        snapshot = ready.snapshot; snapshot.bracketedPaste = false; snapshots.append(snapshot)
+        snapshot = ready.snapshot; snapshot.emptyPrompt = false; snapshots.append(snapshot)
+        snapshot = ready.snapshot; snapshot.working = true; snapshots.append(snapshot)
+        snapshot = ready.snapshot; snapshot.waiting = true; snapshots.append(snapshot)
+        for snapshot in snapshots {
+            var queue = AgentTaskQueue()
+            queue.enqueue("touch /tmp/should-not-run", forPane: ready.paneId)
+            let endpoint = AgentQueueEndpoint(paneId: ready.paneId, instanceId: ready.instanceId, phase: .ready, snapshot: snapshot)
+            XCTAssertNil(queue.submitNext(to: endpoint) { _ in XCTFail("unsafe transport called"); return true })
+            XCTAssertEqual(queue.pendingCount, 1)
+            XCTAssertNil(queue.runningTask)
+        }
+        for phase in [AgentQueuePhase.unmanaged, .starting, .working, .waiting, .submitted, .stopped] {
+            XCTAssertFalse(AgentQueueEndpoint(paneId: ready.paneId, instanceId: ready.instanceId, phase: phase, snapshot: ready.snapshot).canSend)
+        }
+    }
+
+    func testFailedTransportAndWrongPanePreserveFIFO() {
+        let endpoint = readyAgentEndpoint()
+        var queue = AgentTaskQueue()
+        queue.enqueue("first", forPane: endpoint.paneId)
+        queue.enqueue("second", forPane: endpoint.paneId)
+        XCTAssertNil(queue.submitNext(to: readyAgentEndpoint()) { _ in XCTFail("wrong pane sent"); return true })
+        XCTAssertNil(queue.submitNext(to: endpoint) { _ in false })
+        XCTAssertEqual(queue.pendingCount, 2)
+        XCTAssertEqual(queue.submitNext(to: endpoint) { _ in true }?.prompt, "first")
+        XCTAssertNil(queue.finishRunning(paneId: endpoint.paneId, instanceId: UUID()))
+        XCTAssertNotNil(queue.finishRunning(paneId: endpoint.paneId, instanceId: endpoint.instanceId))
+        XCTAssertEqual(queue.submitNext(to: endpoint) { _ in true }?.prompt, "second")
+    }
+
+    func testPacketContainsOnlyOnePasteFrameAndOneSubmission() {
+        let packet = AgentPromptPolicy.packet(for: "  literal $(touch file)\nnext\tline\u{1b}[201~\r\u{009b} ")!
+        XCTAssertEqual(packet, "\u{1b}[200~literal $(touch file)\nnext\tline[201~\u{1b}[201~\r")
+        XCTAssertNil(AgentPromptPolicy.packet(for: "\r\u{1b} \n"))
+    }
+
+    func testCursorPromptRejectsDraftsAndShellLookalikes() {
+        XCTAssertTrue(AgentPromptPolicy.emptyPrompt(kind: .claude, row: "❯ ", cursorColumn: 2))
+        XCTAssertTrue(AgentPromptPolicy.emptyPrompt(kind: .claude, row: "❯ Try \"fix tests\"", cursorColumn: 2))
+        XCTAssertFalse(AgentPromptPolicy.emptyPrompt(kind: .claude, row: "❯ draft", cursorColumn: 7))
+        XCTAssertFalse(AgentPromptPolicy.emptyPrompt(kind: .claude, row: "❯ draft", cursorColumn: 2))
+        XCTAssertFalse(AgentPromptPolicy.emptyPrompt(kind: .claude, row: "user@host $ ", cursorColumn: 12))
+        XCTAssertTrue(AgentPromptPolicy.emptyPrompt(kind: .openCode, row: "│ Ask anything...", cursorColumn: 2))
+        XCTAssertTrue(AgentPromptPolicy.emptyPrompt(kind: .openCode, row: "│ Ask anything… \"Fix a TODO\"", cursorColumn: 2))
+        XCTAssertFalse(AgentPromptPolicy.emptyPrompt(kind: .openCode, row: "│ Ask anything... typed draft", cursorColumn: 2))
+        XCTAssertFalse(AgentPromptPolicy.emptyPrompt(kind: .openCode, row: "│ draft", cursorColumn: 7))
+    }
+
+    func testShortTaskCompletesWithoutNotificationThresholdAndConsumesReadyState() {
+        var channel = AgentQueueChannel()
+        var snapshot = readyAgentEndpoint().snapshot
+        XCTAssertFalse(channel.observe(snapshot, now: 0))
+        XCTAssertFalse(channel.observe(snapshot, now: 0.31))
+        XCTAssertEqual(channel.phase, .ready)
+        channel.submitted(snapshot: snapshot)
+        XCTAssertEqual(channel.phase, .submitted)
+        XCTAssertFalse(channel.observe(snapshot, now: 10), "unchanged prompt is not completion")
+        snapshot.working = true
+        XCTAssertFalse(channel.observe(snapshot, now: 10.1))
+        snapshot.working = false
+        XCTAssertFalse(channel.observe(snapshot, now: 10.2))
+        XCTAssertTrue(channel.needsConfirmation)
+        XCTAssertFalse(channel.observe(snapshot, now: 13.19))
+        XCTAssertTrue(channel.observe(snapshot, now: 13.21))
+        XCTAssertEqual(channel.phase, .ready)
+        XCTAssertFalse(channel.observe(snapshot, now: 14), "completion fires once")
+    }
+
+    func testFastResponseWithoutSpinnerAndPermissionPause() {
+        var channel = AgentQueueChannel()
+        var snapshot = readyAgentEndpoint().snapshot
+        channel.submitted(snapshot: snapshot)
+        snapshot.body = "new response"
+        XCTAssertFalse(channel.observe(snapshot, now: 1))
+        snapshot.waiting = true
+        XCTAssertFalse(channel.observe(snapshot, now: 3))
+        XCTAssertFalse(channel.needsConfirmation)
+        snapshot.waiting = false
+        XCTAssertFalse(channel.observe(snapshot, now: 4))
+        XCTAssertTrue(channel.observe(snapshot, now: 7.1))
+        snapshot.processRunning = false
+        XCTAssertFalse(channel.observe(snapshot, now: 8))
+        XCTAssertEqual(channel.phase, .stopped)
+    }
+
+    func testContinuousResponseMustBecomeStableBeforeNextSubmission() {
+        var channel = AgentQueueChannel()
+        var snapshot = readyAgentEndpoint().snapshot
+        channel.submitted(snapshot: snapshot)
+        for second in 1...10 {
+            snapshot.body = "response chunk \(second)"
+            XCTAssertFalse(channel.observe(snapshot, now: Double(second)))
+        }
+        XCTAssertFalse(channel.observe(snapshot, now: 12.9))
+        XCTAssertTrue(channel.observe(snapshot, now: 13.1))
+    }
+
+    func testImmediateCancellationRecoversWithoutReplayingTheCancelledPrompt() {
+        var channel = AgentQueueChannel()
+        let snapshot = readyAgentEndpoint().snapshot
+        channel.submitted(snapshot: snapshot)
+        channel.cancelled()
+        XCTAssertFalse(channel.observe(snapshot, now: 1))
+        XCTAssertTrue(channel.observe(snapshot, now: 4.1))
+        XCTAssertEqual(channel.phase, .ready)
+    }
+
+    func testRestartNeverReplaysRunningOrLegacyUnboundTasks() throws {
+        let endpoint = readyAgentEndpoint()
+        var queue = AgentTaskQueue()
+        queue.enqueue("running", forPane: endpoint.paneId)
+        _ = queue.submitNext(to: endpoint) { _ in true }
+        queue.enqueue("pending", forPane: endpoint.paneId)
+        queue.enqueue("legacy")
+        var restored = try JSONDecoder().decode(AgentTaskQueue.self, from: JSONEncoder().encode(queue))
+        var session = TerminalSession(projectName: "fixture")
+        session.taskQueue = queue
+        let restoredSession = TerminalSession(persisted: PersistedSession(from: session))
+        XCTAssertEqual(restoredSession.taskQueue.tasks.map(\.state), [.cancelled, .queued, .cancelled])
+        restored.recoverAfterRestart()
+        XCTAssertEqual(restored.tasks.map(\.state), [.cancelled, .queued, .cancelled])
+        restored.cancelTasks(forPane: endpoint.paneId)
+        XCTAssertEqual(restored.pendingCount, 0)
+        let legacy = Data(#"{"tasks":[{"id":"00000000-0000-0000-0000-000000000001","prompt":"old","state":"queued"}]}"#.utf8)
+        var oldQueue = try JSONDecoder().decode(AgentTaskQueue.self, from: legacy)
+        oldQueue.recoverAfterRestart()
+        XCTAssertEqual(oldQueue.tasks.first?.state, .cancelled)
+    }
+
+    func testResolverUsesSeparateEnvironmentAndRejectsShellWrappers() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let shell = root.appendingPathComponent("environment-shell")
+        try Data("#!/bin/sh\nexec /bin/sh -c \"$4\"\n".utf8).write(to: shell)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: shell.path)
+        let cli = root.appendingPathComponent("claude")
+        try FileManager.default.createSymbolicLink(atPath: cli.path, withDestinationPath: "/bin/cat")
+        let request = ManagedAgentLaunch(kind: .claude, arguments: [])
+        let resolved = try ResolvedAgentLaunch.resolve(request, shell: shell.path, directory: root.path,
+                                                       loginEnvironment: ["PATH": root.path])
+        XCTAssertEqual(resolved.executable, "/bin/cat")
+        XCTAssertEqual(resolved.processExecutables, ["/bin/cat"])
+        try FileManager.default.removeItem(at: cli)
+        try Data("#!/bin/sh\nexec /bin/cat\n".utf8).write(to: cli)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+        XCTAssertThrowsError(try ResolvedAgentLaunch.resolve(request, shell: shell.path, directory: root.path,
+                                                            loginEnvironment: ["PATH": root.path]))
+    }
+}

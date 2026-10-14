@@ -9,6 +9,8 @@ struct PaneCompletionInfo {
 
 class ClickThroughTerminalView: LocalProcessTerminalView {
     var sessionId: UUID?
+    var directoryUpdates = DirectoryUpdateGate()
+    private var fileActionRequestID = UUID()
     private var keyMonitor: Any?
     private var clickMonitor: Any?
     private var rightClickMonitor: Any?
@@ -17,6 +19,85 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     private var dataReceivedCount = 0
     private var pendingRedrawFlush = false
     private var initFailsafeTimer: Timer?
+    let agentInstanceId = UUID()
+    private(set) var managedAgentRequest: ManagedAgentLaunch?
+    var resolvedAgentLaunch: ResolvedAgentLaunch?
+    private var agentQueueChannel = AgentQueueChannel()
+    private var agentReadinessTimer: Timer?
+
+    func prepareManagedAgent(_ request: ManagedAgentLaunch) {
+        managedAgentRequest = request
+        publishAgentQueueState(completed: false)
+    }
+
+    func agentQueueEndpoint() -> AgentQueueEndpoint? {
+        guard let paneId = sessionId, managedAgentRequest != nil else { return nil }
+        return AgentQueueEndpoint(paneId: paneId, instanceId: agentInstanceId,
+                                  phase: agentQueueChannel.phase, snapshot: agentPromptSnapshot())
+    }
+
+    private func agentPromptSnapshot() -> AgentPromptSnapshot {
+        let terminal = getTerminal()
+        let lines = extractTailLines(maxRows: Self.statusScanRows) ?? []
+        let reading = TerminalStatusClassifier.evaluate(tailLines: lines)
+        let cursor = terminal.getCursorLocation()
+        let empty = managedAgentRequest.map {
+            AgentPromptPolicy.emptyPrompt(kind: $0.kind, row: readRow(cursor.y, in: terminal), cursorColumn: cursor.x)
+        } ?? false
+        let start = max(0, terminal.rows - Self.statusScanRows)
+        let body = lines.prefix(max(0, cursor.y - start)).joined(separator: "\n")
+        let verified = resolvedAgentLaunch.map {
+            AgentProcessProbe.verified(pid: process.shellPid, descriptor: process.childfd, executables: $0.processExecutables)
+        } ?? false
+        return AgentPromptSnapshot(processVerified: verified, processRunning: process.running,
+                                    bracketedPaste: terminal.bracketedPasteMode, emptyPrompt: empty,
+                                    working: reading.status == .working, waiting: reading.status == .waitingForInput,
+                                    body: body)
+    }
+
+    func sendAgentPrompt(packet: String, instanceId: UUID) -> Bool {
+        guard instanceId == agentInstanceId, let endpoint = agentQueueEndpoint(), endpoint.canSend else { return false }
+        agentQueueChannel.submitted(snapshot: endpoint.snapshot)
+        send(txt: packet)
+        return true
+    }
+
+    func cancelAgentOperation(instanceId: UUID) -> Bool {
+        guard instanceId == agentInstanceId, let endpoint = agentQueueEndpoint(),
+              endpoint.snapshot.processVerified, endpoint.snapshot.processRunning else { return false }
+        agentQueueChannel.cancelled()
+        send(txt: "\u{1b}")
+        updateAgentQueueState()
+        return true
+    }
+
+    func updateAgentQueueState() {
+        guard managedAgentRequest != nil, let id = sessionId,
+              TerminalManager.shared.terminals[id] === self else { return }
+        let oldPhase = agentQueueChannel.phase
+        let completed = agentQueueChannel.observe(agentPromptSnapshot(), now: ProcessInfo.processInfo.systemUptime)
+        if agentQueueChannel.phase == .ready && isInitializing {
+            isInitializing = false
+            cancelInitFailsafe()
+            alphaValue = 1
+            needsDisplay = true
+        }
+        if oldPhase != agentQueueChannel.phase || completed { publishAgentQueueState(completed: completed) }
+        if agentQueueChannel.needsConfirmation, process.running, agentReadinessTimer == nil {
+            let timer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: false) { [weak self] _ in
+                self?.agentReadinessTimer = nil
+                self?.updateAgentQueueState()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            agentReadinessTimer = timer
+        }
+    }
+
+    private func publishAgentQueueState(completed: Bool) {
+        guard let id = sessionId else { return }
+        SessionStore.shared.updateAgentQueueState(id, instanceId: agentInstanceId,
+                                                  phase: agentQueueChannel.phase, completed: completed)
+    }
 
     /// Hides the view and re-arms the init gate so the next `cd && clear`
     /// sequence reveals it cleanly. Must reset `dataReceivedCount` too — a
@@ -27,8 +108,14 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         alphaValue = 0
         isInitializing = true
         dataReceivedCount = 0
+        initStartedAt = CFAbsoluteTimeGetCurrent()
         armInitFailsafe()
     }
+
+    /// Temporary instrumentation for the startup-latency investigation:
+    /// when the shell spawned, so the reveal path can report how long the
+    /// pane stayed invisible and how many chunks it took.
+    var initStartedAt: CFAbsoluteTime = 0
 
     /// A shell that execs but produces fewer than four coalesced output
     /// chunks (a bare prompt, a silent motd) would stay invisible forever:
@@ -54,6 +141,8 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     /// `dataReceived` would otherwise keep this pane invisible forever.
     /// Writes an inline notice so the blank pane explains itself.
     func revealAfterFailedSpawn(message: String) {
+        let sinceStart = (CFAbsoluteTimeGetCurrent() - initStartedAt) * 1000
+        NSLog("Notchly[perf]: REVEAL via FAILSAFE at %.0fms after only %d chunks", sinceStart, dataReceivedCount)
         isInitializing = false
         cancelInitFailsafe()
         Task { @MainActor in
@@ -126,6 +215,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     }
 
     deinit {
+        agentReadinessTimer?.invalidate()
         statusDebounceTimer?.invalidate()
         statusDebounceTimer = nil
         autocompleteDebounceTimer?.invalidate()
@@ -363,6 +453,15 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
 
         guard let id = sessionId else { return }
 
+        // Schedule one evaluation per burst, including startup output. Moving
+        // its deadline on every chunk can starve readiness indefinitely.
+        if statusDebounceTimer?.isValid != true {
+            statusDebounceTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: false) { [weak self] _ in
+                guard let self, TerminalManager.shared.terminals[id] === self else { return }
+                self.evaluateStatus(for: id)
+            }
+        }
+
         // Log raw terminal output for session history
         if !isInitializing {
             if !slice.isEmpty {
@@ -373,9 +472,12 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         // Reveal terminal after shell init + clear completes
         if isInitializing {
             dataReceivedCount += 1
+            let sinceStart = (CFAbsoluteTimeGetCurrent() - initStartedAt) * 1000
+            NSLog("Notchly[perf]: chunk #%d at %.0fms (bytes=%d)", dataReceivedCount, sinceStart, slice.count)
             if dataReceivedCount >= 4 {
                 isInitializing = false
                 cancelInitFailsafe()
+                NSLog("Notchly[perf]: REVEAL via chunk-gate at %.0fms", sinceStart)
                 Task { @MainActor in
                     self.alphaValue = 1
                     // Invalidations coalesced while alpha was 0 may have been
@@ -414,28 +516,17 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
             }
         }
 
-        // Debounce status checks — the buffer can be mid-render when
-        // dataReceived fires, causing transient misreads that flicker
-        // between .working and .idle. Pushing fireDate back reuses the
-        // timer instead of allocating a new one per chunk.
-        if let timer = statusDebounceTimer, timer.isValid {
-            timer.fireDate = Date().addingTimeInterval(0.15)
-        } else {
-            statusDebounceTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: false) { [weak self] _ in
-                guard let self else { return }
-                self.evaluateStatus(for: id)
-            }
-        }
-
         // Trigger autocomplete evaluation
         triggerAutocomplete()
     }
 
     private func evaluateStatus(for id: UUID) {
+        updateAgentQueueState()
         guard let tailLines = extractTailLines(maxRows: Self.statusScanRows) else { return }
         let reading = TerminalStatusClassifier.evaluate(tailLines: tailLines)
 
         Task { @MainActor in
+            guard TerminalManager.shared.terminals[id] === self else { return }
             SessionStore.shared.noteOutput(forPane: id)
             if let summary = reading.summary {
                 SessionStore.shared.paneCompletionInfo[id] = PaneCompletionInfo(summary: summary, hadError: reading.hadError)
@@ -475,7 +566,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
 
     private func evaluateAutocomplete() {
         guard let dir = commandStoreDirectory else { return }
-        guard let input = extractPromptInput() else {
+        guard !directoryUpdates.hasPending, let input = extractPromptInput() else {
             clearGhostText()
             lastPromptInput = ""
             return
@@ -489,29 +580,18 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
             return
         }
 
-        // Scoring runs off the main thread: it calls CommandStore, whose serial
-        // queue also does the JSON load/save and the zsh-history import, so the
-        // old `queue.sync` from here stalled typing for as long as that I/O
-        // took — and then ranked up to 500 commands (prefix + fuzzy) on main,
-        // per keystroke. AutocompleteEngine is only ever touched from this one
-        // serial queue, so its lowercase cache stays single-threaded.
-        Self.autocompleteQueue.async { [weak self] in
-            let best = AutocompleteEngine.shared.suggestions(for: input, in: dir).first
-            DispatchQueue.main.async {
-                guard let self, self.lastPromptInput == input else { return }
-                guard let best else {
-                    self.clearGhostText()
-                    // clearGhostText resets lastPromptInput, which would let the
-                    // next identical evaluation re-run the whole scoring pass.
-                    self.lastPromptInput = input
-                    return
-                }
-                self.showGhostText(full: best.command, typed: input)
+        Task { [weak self] in
+            let best = await AutocompleteEngine.shared.suggestions(for: input, in: dir).first
+            guard let self, !self.directoryUpdates.hasPending, self.lastPromptInput == input, self.currentWorkingDir == dir,
+                  let paneId = self.sessionId, TerminalManager.shared.terminals[paneId] === self else { return }
+            guard let best else {
+                self.clearGhostText()
+                self.lastPromptInput = input
+                return
             }
+            self.showGhostText(full: best.command, typed: input)
         }
     }
-
-    private static let autocompleteQueue = DispatchQueue(label: "com.notchly.Autocomplete")
 
     private func showGhostText(full command: String, typed input: String) {
         ensureGhostView()
@@ -756,18 +836,31 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
             //  - existing directory     → open in Finder
             //  - anything else         → strip ⌘ so SwiftTerm doesn't try to
             //    open a bogus match (Finder "-50" error popup)
+            self.fileActionRequestID = UUID()
             if event.modifierFlags.contains(.command) {
                 switch self.cmdClickAction(for: event) {
                 case .passThrough:
                     return event
                 case .openAsURL(let url):
                     NSWorkspace.shared.open(url)
-                case .previewFile(let url, let line):
-                    Task { @MainActor in
-                        SessionStore.shared.filePreview = FilePreviewRequest(url: url, line: line)
+                case .resolvePath(let token):
+                    let directory = self.currentWorkingDir
+                    let requestID = self.fileActionRequestID
+                    let previewEpoch = SessionStore.shared.filePreviewEpoch
+                    Task { [weak self] in
+                        let hit = await Task.detached(priority: .utility) { () -> (URL, Int?, Bool)? in
+                            guard let hit = Self.resolvePathWithLine(token, directory: directory) else { return nil }
+                            var isDirectory: ObjCBool = false
+                            guard FileManager.default.fileExists(atPath: hit.url.path, isDirectory: &isDirectory) else { return nil }
+                            return (hit.url, hit.line, isDirectory.boolValue)
+                        }.value
+                        guard let self, let hit, !self.directoryUpdates.hasPending, self.fileActionRequestID == requestID, self.currentWorkingDir == directory,
+                              let paneId = self.sessionId, TerminalManager.shared.terminals[paneId] === self,
+                              SessionStore.shared.activeSession?.focusedPaneId == paneId,
+                              SessionStore.shared.filePreviewEpoch == previewEpoch else { return }
+                        if hit.2 { NSWorkspace.shared.open(hit.0) }
+                        else { SessionStore.shared.filePreview = FilePreviewRequest(url: hit.0, line: hit.1) }
                     }
-                case .openDirectory(let url):
-                    NSWorkspace.shared.open(url)
                 case .none:
                     break
                 }
@@ -794,8 +887,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     private enum CmdClickAction {
         case passThrough
         case openAsURL(URL)
-        case previewFile(URL, line: Int?)
-        case openDirectory(URL)
+        case resolvePath(String)
         case none
     }
 
@@ -808,12 +900,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         if let url = Self.schemelessWebURL(from: token) {
             return .openAsURL(url)
         }
-        if let hit = resolvePathWithLine(token) {
-            var isDir: ObjCBool = false
-            FileManager.default.fileExists(atPath: hit.url.path, isDirectory: &isDir)
-            return isDir.boolValue ? .openDirectory(hit.url) : .previewFile(hit.url, line: hit.line)
-        }
-        return .none
+        return directoryUpdates.hasPending ? .none : .resolvePath(token)
     }
 
     /// Returns the whitespace-delimited token under the click position,
@@ -886,18 +973,18 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         return nil
     }
 
-    private static let pathLineRegex = try? NSRegularExpression(pattern: "^(.+?):([0-9]+)(?::[0-9]+)?$")
+    private nonisolated static let pathLineRegex = try? NSRegularExpression(pattern: "^(.+?):([0-9]+)(?::[0-9]+)?$")
 
     /// Resolves a token to an existing path, supporting the "path:line" and
     /// "path:line:col" suffixes that compilers and Claude commonly emit.
-    private func resolvePathWithLine(_ token: String) -> (url: URL, line: Int?)? {
-        if let url = resolveExistingPath(token) { return (url, nil) }
+    private nonisolated static func resolvePathWithLine(_ token: String, directory: String?) -> (url: URL, line: Int?)? {
+        if let url = resolveExistingPath(token, directory: directory) { return (url, nil) }
         let range = NSRange(token.startIndex..., in: token)
         guard let regex = Self.pathLineRegex,
               let match = regex.firstMatch(in: token, range: range),
               let pathRange = Range(match.range(at: 1), in: token),
               let lineRange = Range(match.range(at: 2), in: token),
-              let url = resolveExistingPath(String(token[pathRange])) else { return nil }
+              let url = resolveExistingPath(String(token[pathRange]), directory: directory) else { return nil }
         return (url, Int(token[lineRange]))
     }
 
@@ -954,58 +1041,71 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
             menu.addItem(.separator())
         }
 
-        if let pathURL = detectPathForContextMenu(at: absoluteRow) {
-            if menu.items.last?.isSeparatorItem == false {
-                menu.addItem(.separator())
-            }
+        let paste = NSMenuItem(title: L10n.shared.paste, action: #selector(pasteFromClipboard), keyEquivalent: "")
+        paste.target = self
+        menu.addItem(paste)
 
-            let isDir = (try? pathURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-
+        if directoryUpdates.hasPending {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+            return
+        }
+        let selection = getSelection()
+        let line = readBufferLine(absoluteRow: absoluteRow)
+        let directory = currentWorkingDir
+        let lookup = Task.detached(priority: .utility) { () -> (URL, Bool)? in
+            guard let url = Self.detectPathForContextMenu(selection: selection, line: line, directory: directory) else { return nil }
+            let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            return (url, isDirectory)
+        }
+        Task { [weak self, weak menu] in
+            guard let (pathURL, isDir) = await lookup.value, let self, let menu,
+                  let paneId = self.sessionId, TerminalManager.shared.terminals[paneId] === self,
+                  self.currentWorkingDir == directory, !self.directoryUpdates.hasPending else { return }
+            let pathMenu = NSMenu()
             let openItem = NSMenuItem(title: L10n.shared.openInFinder, action: #selector(openPathInFinder(_:)), keyEquivalent: "")
             openItem.representedObject = pathURL
             openItem.target = self
-            menu.addItem(openItem)
+            pathMenu.addItem(openItem)
 
             if !isDir {
                 let revealItem = NSMenuItem(title: L10n.shared.revealInFinder, action: #selector(revealPathInFinder(_:)), keyEquivalent: "")
                 revealItem.representedObject = pathURL
                 revealItem.target = self
-                menu.addItem(revealItem)
+                pathMenu.addItem(revealItem)
             }
 
             let copyPathItem = NSMenuItem(title: L10n.shared.copyPath, action: #selector(copyPath(_:)), keyEquivalent: "")
             copyPathItem.representedObject = pathURL.path
             copyPathItem.target = self
-            menu.addItem(copyPathItem)
+            pathMenu.addItem(copyPathItem)
 
-            menu.addItem(.separator())
+            var index = menu.index(of: paste)
+            guard index >= 0 else { return }
+            for item in Array(pathMenu.items) {
+                pathMenu.removeItem(item)
+                menu.insertItem(item, at: index)
+                index += 1
+            }
+            menu.insertItem(.separator(), at: index)
+            menu.update()
         }
-
-        let paste = NSMenuItem(title: L10n.shared.paste, action: #selector(pasteFromClipboard), keyEquivalent: "")
-        paste.target = self
-        menu.addItem(paste)
 
         NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
 
     /// Resolve a candidate path from the current selection, or from the line under the click.
     /// Returns a URL only if the path actually exists on disk.
-    private func detectPathForContextMenu(at absoluteRow: Int) -> URL? {
-        if let selection = getSelection()?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !selection.isEmpty,
-           !selection.contains("\n"),
-           let url = resolveExistingPath(selection) {
-            return url
-        }
-        guard let line = readBufferLine(absoluteRow: absoluteRow) else { return nil }
-        let candidates = Self.pathCandidates(in: line)
-        for candidate in candidates {
-            if let url = resolveExistingPath(candidate) { return url }
+    private nonisolated static func detectPathForContextMenu(selection: String?, line: String?, directory: String?) -> URL? {
+        if let selected = selection?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !selected.isEmpty, !selected.contains("\n"), let url = resolveExistingPath(selected, directory: directory) { return url }
+        guard let line else { return nil }
+        for candidate in pathCandidates(in: line) {
+            if let url = resolveExistingPath(candidate, directory: directory) { return url }
         }
         return nil
     }
 
-    private func resolveExistingPath(_ raw: String) -> URL? {
+    private nonisolated static func resolveExistingPath(_ raw: String, directory: String?) -> URL? {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         // Strip surrounding quotes and common trailing punctuation
         while let first = trimmed.first, first == "\"" || first == "'" || first == "(" || first == "[" {
@@ -1026,7 +1126,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         let absolutePath: String
         if expanded.hasPrefix("/") {
             absolutePath = expanded
-        } else if let cwd = currentWorkingDir {
+        } else if let cwd = directory {
             absolutePath = (cwd as NSString).appendingPathComponent(expanded)
         } else {
             return nil
@@ -1037,7 +1137,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
 
     /// Break a line into plausible path tokens. Paths can contain spaces, but we use
     /// whitespace splitting as a first pass; callers verify existence on disk.
-    private static func pathCandidates(in line: String) -> [String] {
+    private nonisolated static func pathCandidates(in line: String) -> [String] {
         var tokens = line.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
         // Keep only tokens that look path-ish (contain /, start with ~, or end with a known ext)
         tokens = tokens.filter { $0.contains("/") || $0.hasPrefix("~") || $0.hasPrefix(".") }
@@ -1067,8 +1167,14 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     }
 
     @objc private func pasteFromClipboard() {
+        paste(self)
+    }
+
+    override func paste(_ sender: Any) {
         guard let text = NSPasteboard.general.string(forType: .string) else { return }
-        send(txt: ShellSafety.sanitizePastedText(text))
+        guard let packet = TerminalPastePolicy.packet(for: text, bracketed: getTerminal().bracketedPasteMode) else { return }
+        clearGhostText()
+        send(txt: packet)
     }
 }
 
@@ -1190,14 +1296,11 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
     static let systemFontLabel = "System Mono"
 
     private(set) var terminals: [UUID: LocalProcessTerminalView] = [:]
+    private var managedAgentOverrides: [UUID: ManagedAgentLaunch] = [:]
 
-    /// Pre-spawned terminals sitting at the user's default shell prompt in
-    /// $HOME. When the user opens a new tab whose `.notchy.json` does not
-    /// override the shell, we hand off a warm terminal and just send
-    /// `cd <dir> && clear …` — skipping the ~100–500 ms fork + exec + shell
-    /// startup (measured at ~1.1 s with this machine's .zshrc). The pool is
-    /// refilled one shell per fill tick after each claim, so bursts of
-    /// consecutive opens stay on the warm path.
+    /// Warm shells are reserved for ordinary terminals. Managed agents start
+    /// directly in a fresh PTY so their exit cannot expose queued prompts to
+    /// an interactive shell.
     private var warmPool: [ClickThroughTerminalView] = []
     /// Coalesces refill scheduling: at most one deferred fill tick pending.
     private var warmFillScheduled = false
@@ -1205,7 +1308,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
     /// foreground spawn that just happened for CPU and main-thread time.
     private static let warmFillDelay: TimeInterval = 0.25
 
-    func terminal(for sessionId: UUID, workingDirectory: String, launchClaude: Bool = true, customCommand: String? = nil) -> LocalProcessTerminalView {
+    func terminal(for sessionId: UUID, workingDirectory: String, launchClaude: Bool = true, customCommand: String? = nil, config: ProjectConfig?) -> LocalProcessTerminalView {
         if let existing = terminals[sessionId] {
             return existing
         }
@@ -1213,65 +1316,66 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         let openState = Self.signposter.beginInterval("OpenTerminal", id: Self.signposter.makeSignpostID())
         defer { Self.signposter.endInterval("OpenTerminal", openState) }
 
-        // Trust gate first: a `.notchy.json` from an untrusted project produces
-        // a nil config (the user is prompted modally on the main thread).
-        // Defense-in-depth filter then strips dangerous shells/env vars even
-        // for trusted projects.
-        let rawConfig: ProjectConfig?
-        if Thread.isMainThread {
-            rawConfig = MainActor.assumeIsolated { ProjectTrustStore.loadTrustedConfig(from: workingDirectory) }
-        } else {
-            rawConfig = nil
-        }
-        let config = sanitizeConfig(rawConfig)
-
-        // Try the warm path: only valid when the project doesn't request a
-        // different shell. Custom commands and CLAUDE.md auto-launch are
-        // post-send so they still work over a warm shell.
-        if config?.shell == nil, let warm = claimWarmTerminal(
-            for: sessionId,
-            workingDirectory: workingDirectory,
-            launchClaude: launchClaude,
-            customCommand: customCommand,
-            configCommand: config?.command,
-            env: config?.env
-        ) {
-            Self.signposter.emitEvent("Path.warmClaim")
+        let command = customCommand ?? config?.command
+        let explicitRequest = managedAgentOverrides[sessionId] ?? command.flatMap(ManagedAgentLaunch.parse)
+        if explicitRequest == nil, !launchClaude, config?.shell == nil,
+           let warm = claimWarmTerminal(for: sessionId, workingDirectory: workingDirectory,
+                                        customCommand: customCommand,
+                                        configCommand: config?.command, env: config?.env) {
             return warm
         }
 
-        Self.signposter.emitEvent("Path.coldSpawn")
         let terminal = ClickThroughTerminalView(frame: NSRect(x: 0, y: 0, width: 720, height: 460))
         terminal.sessionId = sessionId
         terminal.processDelegate = self
         terminal.setWorkingDirectory(workingDirectory)
         terminal.optionAsMetaKey = false
         terminal.terminal.changeScrollback(10_000)
-
         terminal.font = currentFont(size: fontSize)
         applyTheme(to: terminal)
-        let shell = config?.shell ?? ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-        let environment = buildEnvironment(extra: config?.env)
-
-        terminal.startProcess(
-            executable: shell,
-            args: ["--login"],
-            environment: environment,
-            execName: "-" + (shell as NSString).lastPathComponent
-        )
-
-        // Hide terminal until cd && clear finishes (revealed in dataReceived)
-        terminal.beginInitialization()
-
-        sendPostSpawnCommand(
-            to: terminal,
-            workingDirectory: workingDirectory,
-            launchClaude: launchClaude,
-            customCommand: customCommand,
-            configCommand: config?.command
-        )
-
         terminals[sessionId] = terminal
+        terminal.beginInitialization()
+        let shell = config?.shell ?? ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+        let extraEnvironment = config?.env
+        DispatchQueue.global(qos: .userInitiated).async {
+            var request = explicitRequest
+            if request == nil, command == nil, launchClaude {
+                let target = AgentLaunchPolicy.resolve(
+                    hasClaudeMd: FileManager.default.fileExists(atPath: (workingDirectory as NSString).appendingPathComponent("CLAUDE.md")),
+                    hasAgentsMd: FileManager.default.fileExists(atPath: (workingDirectory as NSString).appendingPathComponent("AGENTS.md")))
+                request = target.launchCommand.flatMap(ManagedAgentLaunch.parse)
+            }
+            let selectedRequest = request
+            let resolved = selectedRequest.map { request in
+                Result { try ResolvedAgentLaunch.resolve(request, shell: shell, directory: workingDirectory,
+                                                        extraEnvironment: extraEnvironment) }
+            }
+            DispatchQueue.main.async {
+                guard self.terminals[sessionId] === terminal else { return }
+                if let selectedRequest, let resolved {
+                    terminal.prepareManagedAgent(selectedRequest)
+                    switch resolved {
+                    case .success(let launch):
+                        terminal.resolvedAgentLaunch = launch
+                        terminal.startProcess(executable: launch.executable, args: launch.request.arguments,
+                                              environment: launch.environment, execName: launch.request.kind.command,
+                                              currentDirectory: workingDirectory)
+                        terminal.updateAgentQueueState()
+                    case .failure:
+                        terminal.revealAfterFailedSpawn(message: "Agent could not start. Check its installation and reopen this tab.")
+                        terminal.updateAgentQueueState()
+                    }
+                } else {
+                    terminal.startProcess(executable: shell, args: ["--login"],
+                                          environment: self.buildEnvironment(extra: extraEnvironment),
+                                          execName: "-" + (shell as NSString).lastPathComponent,
+                                          currentDirectory: workingDirectory)
+                    self.sendPostSpawnCommand(to: terminal, workingDirectory: workingDirectory,
+                                              customCommand: customCommand,
+                                              configCommand: config?.command)
+                }
+            }
+        }
         prepareWarmTerminal()
         return terminal
     }
@@ -1283,7 +1387,6 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
     private func sendPostSpawnCommand(
         to terminal: ClickThroughTerminalView,
         workingDirectory: String,
-        launchClaude: Bool,
         customCommand: String?,
         configCommand: String?
     ) {
@@ -1293,35 +1396,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         } else if let cmd = configCommand {
             terminal.send(txt: "cd \(escapedDir) && clear && \(cmd)\r")
         } else {
-            sendAgentLaunch(to: terminal, escapedDir: escapedDir, workingDirectory: workingDirectory, launchClaude: launchClaude)
-        }
-    }
-
-    /// Decides whether to append `&& claude` / `&& opencode` based on the
-    /// project's marker files (CLAUDE.md, AGENTS.md), but runs the filesystem
-    /// probes OFF the main thread — a stat on a slow or unresponsive volume
-    /// (asleep external drive, wedged network mount) would otherwise stall
-    /// tab open for seconds. The single combined command is sent once
-    /// resolved; the shell buffers stdin until it is ready, so the extra hop
-    /// is invisible.
-    private func sendAgentLaunch(to terminal: ClickThroughTerminalView, escapedDir: String, workingDirectory: String, launchClaude: Bool) {
-        guard launchClaude else {
             terminal.send(txt: "cd \(escapedDir) && clear\r")
-            return
-        }
-        let claudeMd = (workingDirectory as NSString).appendingPathComponent("CLAUDE.md")
-        let agentsMd = (workingDirectory as NSString).appendingPathComponent("AGENTS.md")
-        DispatchQueue.global(qos: .userInitiated).async {
-            let target = AgentLaunchPolicy.resolve(
-                hasClaudeMd: FileManager.default.fileExists(atPath: claudeMd),
-                hasAgentsMd: FileManager.default.fileExists(atPath: agentsMd)
-            )
-            let cmd: String
-            switch target.launchCommand {
-            case let cli?: cmd = "cd \(escapedDir) && clear && \(cli)\r"
-            case nil: cmd = "cd \(escapedDir) && clear\r"
-            }
-            DispatchQueue.main.async { terminal.send(txt: cmd) }
         }
     }
 
@@ -1331,7 +1406,6 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
     private func claimWarmTerminal(
         for sessionId: UUID,
         workingDirectory: String,
-        launchClaude: Bool,
         customCommand: String?,
         configCommand: String?,
         env: [String: String]?
@@ -1358,7 +1432,6 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         sendPostSpawnCommand(
             to: warm,
             workingDirectory: workingDirectory,
-            launchClaude: launchClaude,
             customCommand: customCommand,
             configCommand: configCommand
         )
@@ -1447,30 +1520,28 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         guard let dir = directory,
               let terminal = source as? ClickThroughTerminalView,
               let sessionId = terminal.sessionId else { return }
-        // OSC 7 is emitted by any program in the terminal. A hostile script
-        // could pivot the working directory (and hence command-store scope,
-        // autocomplete, file lookups) to an arbitrary path. Validate that the
-        // host portion is empty/local, the URL scheme is file://, and the
-        // resolved path is an actual directory before applying it.
-        guard let path = Self.validateOSC7Directory(dir) else { return }
-        terminal.setWorkingDirectory(path)
-        Task { @MainActor in
-            SessionStore.shared.updateWorkingDirectory(sessionId, directory: path)
+        terminal.directoryUpdates.enqueue(dir)
+        validatePendingDirectory(for: terminal, paneId: sessionId)
+    }
+
+    private func validatePendingDirectory(for terminal: ClickThroughTerminalView, paneId: UUID) {
+        guard let request = terminal.directoryUpdates.begin() else { return }
+        Task { [weak terminal] in
+            let path = await Task.detached(priority: .utility) { Self.validateOSC7Directory(request.raw) }.value
+            guard let terminal, self.terminals[paneId] === terminal else { return }
+            let current = terminal.directoryUpdates.finish(request.id)
+            if current, let path {
+                terminal.setWorkingDirectory(path)
+                SessionStore.shared.updateWorkingDirectory(paneId, directory: path)
+            }
+            validatePendingDirectory(for: terminal, paneId: paneId)
         }
     }
 
-    private static func validateOSC7Directory(_ raw: String) -> String? {
-        // Accept any host that names this Mac. The shell's `$(hostname)` is
-        // typically "Foo.local" while Host.current().localizedName is the
-        // friendly "Foo Bar's MacBook" — neither matches the other, so we
-        // accept any of the system's known names plus the loopback synonyms.
-        // Path existence + isDirectory below is the real safety check.
-        guard let candidate = ShellSafety.osc7Path(from: raw, localHostNames: Self.localHostNames()) else {
-            return nil
-        }
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: candidate, isDirectory: &isDir),
-              isDir.boolValue else { return nil }
+    private nonisolated static func validateOSC7Directory(_ raw: String) -> String? {
+        guard let candidate = ShellSafety.osc7Path(from: raw, localHostNames: Self.localHostNames()) else { return nil }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: candidate, isDirectory: &isDirectory), isDirectory.boolValue else { return nil }
         return candidate
     }
 
@@ -1478,7 +1549,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
     /// surfaces the friendly localized name, the .local Bonjour name, and
     /// any custom hostnames — different shells/OSC emitters pick different
     /// ones, so we compare against the full set.
-    private static func localHostNames() -> Set<String> {
+    private nonisolated static func localHostNames() -> Set<String> {
         var names: Set<String> = []
         let host = Host.current()
         for name in host.names {
@@ -1514,14 +1585,16 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         // terminal so a later reselect respawns a fresh shell, and reset status
         // so the tab/notch don't keep showing a frozen spinner. The status write
         // no-ops for sleeping sessions (guarded in updateTerminalStatus).
-        guard let paneId = view.sessionId else { return }
+        guard let paneId = view.sessionId, terminals[paneId] === view else { return }
+        SessionStore.shared.agentDidStop(paneId, instanceId: view.agentInstanceId)
         terminals.removeValue(forKey: paneId)
         if view.isInitializing {
             view.revealAfterFailedSpawn(
-                message: "Shell exited \(exitCode.map { "with code \($0)" } ?? "before starting") — check .notchy.json or reopen this tab."
+                message: "Process exited \(exitCode.map { "with code \($0)" } ?? "before starting"). Check .notchy.json or reopen this tab."
             )
         }
         Task { @MainActor in
+            guard self.terminals[paneId] == nil else { return }
             let store = SessionStore.shared
             store.updateTerminalStatus(paneId, status: .idle)
             // The pane is gone: a stale summary/hadError entry would surface
@@ -1573,17 +1646,47 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         terminal.window?.makeFirstResponder(terminal)
     }
 
-    func destroyTerminal(for sessionId: UUID) {
-        if let terminal = terminals[sessionId] {
-            // Detach the view from any superview so SwiftTerm's process delegate
-            // tears down the PTY. Without this the shell process keeps running
-            // until the view is later released by the SwiftUI host.
+    func managedAgentInstance(for paneId: UUID) -> UUID? {
+        guard let terminal = terminals[paneId] as? ClickThroughTerminalView,
+              terminal.managedAgentRequest != nil else { return nil }
+        return terminal.agentInstanceId
+    }
+
+    func agentEndpoint(for paneId: UUID) -> AgentQueueEndpoint? {
+        (terminals[paneId] as? ClickThroughTerminalView)?.agentQueueEndpoint()
+    }
+
+    func sendQueuedPrompt(to paneId: UUID, instanceId: UUID, packet: String) -> Bool {
+        guard let terminal = terminals[paneId] as? ClickThroughTerminalView else { return false }
+        return terminal.sendAgentPrompt(packet: packet, instanceId: instanceId)
+    }
+
+    func cancelAgentOperation(to paneId: UUID, instanceId: UUID) {
+        _ = (terminals[paneId] as? ClickThroughTerminalView)?.cancelAgentOperation(instanceId: instanceId)
+    }
+
+    func canReplaceWithAgent(_ paneId: UUID) -> Bool {
+        guard let terminal = terminals[paneId] as? ClickThroughTerminalView else { return true }
+        if terminal.managedAgentRequest != nil {
+            return terminal.agentQueueEndpoint()?.canSend == true || !terminal.process.running
+        }
+        return AgentProcessProbe.foregroundShell(pid: terminal.process.shellPid, descriptor: terminal.process.childfd)
+    }
+
+    func setManagedAgent(_ request: ManagedAgentLaunch, for paneId: UUID) {
+        destroyTerminal(for: paneId)
+        managedAgentOverrides[paneId] = request
+    }
+
+    func destroyTerminal(for paneId: UUID, forgetAgent: Bool = false) {
+        if forgetAgent { managedAgentOverrides.removeValue(forKey: paneId) }
+        if let terminal = terminals.removeValue(forKey: paneId) as? ClickThroughTerminalView {
+            SessionStore.shared.agentDidStop(paneId, instanceId: terminal.agentInstanceId)
+            terminal.sessionId = nil
+            terminal.process.terminate()
             terminal.removeFromSuperview()
         }
-        terminals.removeValue(forKey: sessionId)
-        Task { @MainActor in
-            SessionStore.shared.paneCompletionInfo.removeValue(forKey: sessionId)
-        }
+        SessionStore.shared.paneCompletionInfo.removeValue(forKey: paneId)
     }
 
     private func buildEnvironment(extra: [String: String]? = nil) -> [String] {
@@ -1605,7 +1708,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
 
     // MARK: - .notchy.json security gates
 
-    private static func isAllowedShell(_ path: String) -> Bool {
+    private nonisolated static func isAllowedShell(_ path: String) -> Bool {
         guard ShellSafety.isAllowedShellPath(path) else { return false }
         return FileManager.default.isExecutableFile(atPath: path)
     }
@@ -1614,7 +1717,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
     /// has gated user trust. Even a trusted project cannot escalate via
     /// `DYLD_INSERT_LIBRARIES`-style env vars or a shell binary outside the
     /// standard system directories.
-    private func sanitizeConfig(_ config: ProjectConfig?) -> ProjectConfig? {
+    nonisolated static func sanitizeConfig(_ config: ProjectConfig?) -> ProjectConfig? {
         guard let config else { return nil }
 
         var safeShell: String? = nil
@@ -1633,6 +1736,55 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
             command: config.command,
             env: filteredEnv
         )
+    }
+
+    // MARK: - GPU (Metal) rendering
+
+    /// Latches on after `setUseMetal` throws once — see `GPURenderPolicy`.
+    private var gpuRendererFailed = false
+
+    /// Whether the user has GPU rendering enabled (defaults to on).
+    var useGPURenderer: Bool {
+        GPURenderPolicy.shouldUseGPU(
+            stored: UserDefaults.standard.object(forKey: GPURenderPolicy.defaultsKey)
+        )
+    }
+
+    /// Switches the renderer for every live terminal and persists the choice.
+    func setUseGPURenderer(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: GPURenderPolicy.defaultsKey)
+        if enabled { gpuRendererFailed = false }
+        for terminal in terminals.values {
+            applyGPURenderer(to: terminal)
+        }
+        for terminal in warmPool {
+            applyGPURenderer(to: terminal)
+        }
+    }
+
+    /// Applies the current GPU preference to one terminal.
+    ///
+    /// SwiftTerm builds its `MTKView` against the view's current geometry, so
+    /// this must run once the terminal is in a window and sized — calling it on
+    /// a zero-sized, window-less view yields a renderer that never draws.
+    /// `TerminalSessionView` invokes it right after attaching.
+    ///
+    /// Takes the SwiftTerm base type: `setUseMetal` is declared on
+    /// `TerminalView`, and `terminals` stores `LocalProcessTerminalView`.
+    func applyGPURenderer(to terminal: LocalProcessTerminalView) {
+        let wanted = GPURenderPolicy.shouldAttempt(
+            userEnabled: useGPURenderer,
+            previouslyFailed: gpuRendererFailed
+        )
+        guard terminal.isUsingMetalRenderer != wanted else { return }
+        do {
+            try terminal.setUseMetal(wanted)
+        } catch {
+            // Not fatal: the view stays on the CoreGraphics path, which is
+            // always available. Latch so later spawns skip the failing setup.
+            if wanted { gpuRendererFailed = true }
+            NSLog("Notchly: GPU renderer unavailable, using CoreGraphics: \(error)")
+        }
     }
 
     // MARK: - Theme

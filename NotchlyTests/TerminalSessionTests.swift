@@ -157,6 +157,34 @@ final class TerminalSessionTests: XCTestCase {
         XCTAssertNil(TerminalSession(persisted: decoded).customCommand)
     }
 
+    // MARK: - Agent task queue
+
+    func testTaskQueueRunsPromptsInFIFOOrder() {
+        var queue = AgentTaskQueue()
+        let endpoint = readyAgentEndpoint()
+        queue.enqueue(" first ", forPane: endpoint.paneId)
+        queue.enqueue("second", forPane: endpoint.paneId)
+        queue.enqueue("   ")
+
+        XCTAssertEqual(queue.pendingCount, 2)
+        XCTAssertEqual(queue.submitNext(to: endpoint, send: { _ in true })?.prompt, "first")
+        XCTAssertNil(queue.submitNext(to: endpoint, send: { _ in true }), "only one prompt may run at a time")
+        XCTAssertEqual(queue.finishRunning(paneId: endpoint.paneId, instanceId: endpoint.instanceId)?.prompt, "first")
+        XCTAssertEqual(queue.submitNext(to: endpoint, send: { _ in true })?.prompt, "second")
+    }
+
+    func testTaskQueueCanCancelOnlyTheRunningPrompt() {
+        var queue = AgentTaskQueue()
+        let endpoint = readyAgentEndpoint()
+        queue.enqueue("one", forPane: endpoint.paneId)
+        XCTAssertNil(queue.cancelRunning())
+        _ = queue.submitNext(to: endpoint, send: { _ in true })
+
+        XCTAssertEqual(queue.cancelRunning()?.state, .cancelled)
+        XCTAssertEqual(queue.pendingCount, 0)
+        XCTAssertNil(queue.runningTask)
+    }
+
     // MARK: - Dialog visibility registry
 
     /// Panel chrome and individual tabs report independently: one owner

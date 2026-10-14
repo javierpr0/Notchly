@@ -1,11 +1,12 @@
 import Foundation
 
-struct StoredCommand: Codable {
+nonisolated struct StoredCommand: Codable, Equatable {
     var text: String
     var count: Int
     var lastUsed: Date
 }
 
-struct CommandFile: Codable {
+nonisolated struct CommandFile: Codable {
     var commands: [StoredCommand]
+    var seededRunID: String?
 }

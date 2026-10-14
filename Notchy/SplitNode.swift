@@ -1,11 +1,11 @@
 import Foundation
 
-enum SplitDirection: String, Codable {
+nonisolated enum SplitDirection: String, Codable, Sendable {
     case horizontal // side by side (left | right)
     case vertical   // stacked (top / bottom)
 }
 
-indirect enum SplitNode: Codable, Identifiable, Equatable {
+nonisolated indirect enum SplitNode: Codable, Identifiable, Equatable, Sendable {
     case pane(id: UUID, workingDirectory: String)
     case split(id: UUID, direction: SplitDirection, first: SplitNode, second: SplitNode, ratio: CGFloat)
 

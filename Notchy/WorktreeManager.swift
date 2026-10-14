@@ -1,21 +1,18 @@
 import Foundation
-import os
 
-private let logger = Logger(subsystem: "com.notchly", category: "WorktreeManager")
-
-enum WorktreeError: LocalizedError {
+nonisolated enum WorktreeError: LocalizedError {
+    case invalidIdentity
     case notAGitRepo
-    case gitFailed(String)
 
     var errorDescription: String? {
         switch self {
+        case .invalidIdentity: return "The worktree path, repository and branch do not match a managed worktree."
         case .notAGitRepo: return "Directory is not inside a git repository"
-        case .gitFailed(let msg): return "Git error: \(msg)"
         }
     }
 }
 
-struct WorktreeHandle {
+nonisolated struct WorktreeHandle: Equatable, Sendable {
     let path: String
     let branch: String
     let repoRoot: String
@@ -23,49 +20,21 @@ struct WorktreeHandle {
 
 /// Creates and tears down git worktrees so a tab can run an isolated copy of a
 /// repo (parallel Claude sessions without fighting over one working tree).
-final class WorktreeManager {
+nonisolated final class WorktreeManager {
     static let shared = WorktreeManager()
 
-    /// ~/.notchly/worktrees — where all Notchly-created worktrees live.
-    private var storeRoot: String {
-        (NSHomeDirectory() as NSString).appendingPathComponent(".notchly/worktrees")
-    }
+    private let storeRoot: String
+    private let gitCommand: GitRunner.Command
 
-    // ponytail: git runner duplicated from CheckpointManager. Extract a shared
-    // GitRunner only if a third caller shows up.
-    private lazy var gitPath: String = {
-        if let envPath = ProcessInfo.processInfo.environment["PATH"] {
-            for dir in envPath.split(separator: ":").map(String.init) {
-                let candidate = (dir as NSString).appendingPathComponent("git")
-                if FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
-            }
-        }
-        for path in ["/opt/homebrew/bin/git", "/usr/local/bin/git", "/usr/bin/git"] {
-            if FileManager.default.isExecutableFile(atPath: path) { return path }
-        }
-        return "/usr/bin/git"
-    }()
+    init(storeRoot: String = (NSHomeDirectory() as NSString).appendingPathComponent(".notchly/worktrees"),
+         gitCommand: @escaping GitRunner.Command = GitRunner.run) {
+        self.storeRoot = storeRoot
+        self.gitCommand = gitCommand
+    }
 
     @discardableResult
     private func git(_ args: [String], in directory: String) throws -> String {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: gitPath)
-        process.arguments = args
-        process.currentDirectoryURL = URL(fileURLWithPath: directory)
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        process.standardOutput = outPipe
-        process.standardError = errPipe
-        try process.run()
-        process.waitUntilExit()
-
-        let output = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if process.terminationStatus != 0 {
-            let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            throw WorktreeError.gitFailed(err.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-        return output
+        try gitCommand(args, directory, nil)
     }
 
     /// Top level of the repo that contains `directory`, or nil if not a repo.
@@ -101,11 +70,26 @@ final class WorktreeManager {
         return !out.isEmpty
     }
 
-    /// Removes the worktree and deletes its branch. Best-effort; failures are logged.
-    func discardWorktree(repoRoot: String, path: String, branch: String) {
-        do { try git(["worktree", "remove", "--force", path], in: repoRoot) }
-        catch { logger.warning("worktree remove failed: \(error.localizedDescription, privacy: .public)") }
-        do { try git(["branch", "-D", branch], in: repoRoot) }
-        catch { logger.warning("branch delete failed: \(error.localizedDescription, privacy: .public)") }
+    func discardWorktree(_ handle: WorktreeHandle) throws {
+        let path = URL(fileURLWithPath: handle.path).standardizedFileURL.resolvingSymlinksInPath().path
+        let managedRoot = URL(fileURLWithPath: storeRoot).standardizedFileURL.resolvingSymlinksInPath().path
+        guard path.hasPrefix(managedRoot + "/"),
+              handle.branch == "notchly/" + (path as NSString).lastPathComponent,
+              let actualRoot = repoRoot(for: handle.repoRoot),
+              URL(fileURLWithPath: actualRoot).resolvingSymlinksInPath().path
+                == URL(fileURLWithPath: handle.repoRoot).standardizedFileURL.resolvingSymlinksInPath().path else {
+            throw WorktreeError.invalidIdentity
+        }
+        let listing = try git(["worktree", "list", "--porcelain", "-z"], in: handle.repoRoot)
+        let registered = listing.components(separatedBy: "\0\0").contains { record in
+            let fields = record.components(separatedBy: "\0")
+            guard let entry = fields.first, entry.hasPrefix("worktree ") else { return false }
+            let registeredPath = URL(fileURLWithPath: String(entry.dropFirst(9)))
+                .standardizedFileURL.resolvingSymlinksInPath().path
+            return registeredPath == path && fields.contains("branch refs/heads/\(handle.branch)")
+        }
+        guard registered else { throw WorktreeError.invalidIdentity }
+        try git(["worktree", "remove", "--force", "--", path], in: handle.repoRoot)
+        try git(["branch", "-D", "--", handle.branch], in: handle.repoRoot)
     }
 }

@@ -1,0 +1,320 @@
+# Auditoría global de seguridad y rendimiento de Notchly
+
+Fecha: 14 de octubre de 2026. Alcance: fuentes de la aplicación, persistencia local, terminales, archivos, Git, dependencias, scripts de distribución y CI, sobre el árbol de trabajo actual. Se incluyen los cambios previos sin commit de GPU y cola de tareas.
+
+La primera tanda autorizada está implementada: A01, A03, A04, A05, A06, A11 y A13. La segunda tanda corrige A02, A07 y el aplazamiento de detección de A10. La tercera corrige los límites de historial/comandos y cachés de A08, y los accesos bloqueantes de A09. La cuarta corrige A12 y unifica el pegado. La retención de tareas de A08, OSC 52, esquemas URL, renovación de confianza y distribución siguen pendientes. Los hallazgos y ubicaciones que siguen describen la línea base de la auditoría; el estado actual se resume a continuación.
+
+## Primera tanda de correcciones
+
+| Cambio | Verificación |
+| --- | --- |
+| Sparkle 2.10.0 como versión mínima y en el lockfile | El framework incluido en el bundle Debug identifica 2.10.0; SwiftTerm 1.12.0 y argument-parser 1.7.1 se conservaron |
+| Sesiones, archivos temporales y backups privados | Regresiones de directorio `0700`, archivos `0600`, reescritura, recuperación sin colisión y rechazo de symlinks |
+| Versiones incompatibles protegidas | Se rechazan incluso si cambia el esquema del payload, se conservan los bytes y SessionStore evita persistir sobre un almacén que no pudo cargar |
+| Checkpoints en el directorio del proyecto | Tests con proyecto raíz y proyecto anidado, aunque cambie el cwd de la sesión; todos los callers usan el contexto estable |
+| Descarte de worktrees por identidad estable | Validación de contención, repo y rama; tests de cambio de cwd, symlink, identidad incorrecta y fallo de eliminación que no borra rama |
+| Runner compartido para Git | stdout y stderr simultáneos de 2 MiB, stderr en éxito, salida limitada, fallo, timeout, cancelación y argumentos literales sin shell |
+| Appcast mediante nodos XML | Reemplazo de primera/intermedia/última versión, orden, idempotencia, creación, atributos escapados y rechazo de DTD y entidades sin sobrescribir |
+
+Verificación final del 14 de octubre de 2026: **152 tests Swift, cero fallos; cinco tests Python, cero fallos; builds Debug y Release correctos**. Se instaló Metal Toolchain 27A266a para completar la compilación. No hay nuevos mensajes de warning frente al build de la línea base. No se hicieron commits ni operaciones Git de escritura durante la ejecución de la tanda.
+
+La validación del descarte mantiene cuatro llamadas al ejecutor simulado tanto con un listado pequeño como con 50 entradas adicionales. Se comprobó el formato real `worktree list --porcelain -z` con una operación de lectura. El patrón de 2N procesos del menú, documentado en A09, sigue pendiente y no fue ampliado por esta tanda.
+
+La revisión automática incluyó tests negativos de seguridad, comprobación de versiones resueltas, búsqueda de secretos sobre 62 archivos y Bandit sobre el script de appcast. La búsqueda por patrones no encontró coincidencias. Bandit mantiene B405 y dos B314 por uso de ElementTree: una alerta baja y dos medias. El flujo ahora rechaza DTD y declaraciones de entidades antes de parsear y los tests comprueban que ese rechazo conserva el feed; las alertas no se ocultaron ni se suprimieron. No se incorporó una dependencia Python para esta protección.
+
+Las operaciones Git destructivas se verificaron con un ejecutor inyectado que registra argumentos, rutas y errores, sin crear commits ni borrar worktrees reales. La interacción gráfica y el ciclo completo de actualización de Sparkle quedan fuera de estas pruebas. El runner limita cada comando a 30 segundos y retiene hasta 4 MiB por stream; esas cotas sustituyen la espera indefinida. Sus señales de cancelación se dirigen al proceso lanzado.
+
+## Segunda tanda: entrega segura de prompts
+
+La cola solo admite agentes administrados por Notchly, iniciados desde sus menús, marcadores de proyecto o comandos reconocidos. El agente se ejecuta directamente en una PTY nueva, sin un shell interactivo que pueda recibir la siguiente tarea cuando termine. El entorno de login se resuelve en un proceso separado con un comando fijo, timeout y salida acotada; ese proceso nunca recibe prompts. Se admiten binarios nativos y scripts con intérprete Node/Bun. Los wrappers de shell y comandos no reconocidos quedan fuera de la cola.
+
+| Cambio | Verificación |
+| --- | --- |
+| Proceso y destino comprobados justo antes del envío | Identidad del ejecutable mediante `proc_pidpath`, grupo de foreground de la PTY, instancia del terminal y panel vinculado a la tarea |
+| Disponibilidad conservadora | Prompt vacío en la fila del cursor, bracketed paste activo, ausencia de trabajo o diálogo de permiso y estabilidad; drafts, procesos detenidos y estados desconocidos bloquean la entrega |
+| Una tarea en curso por sesión | FIFO conserva el panel original; el envío consume la disponibilidad y una respuesta cambiante reinicia la espera de tres segundos |
+| Recuperación independiente de notificaciones | Tareas breves, cancelación inmediata, cambio de foco, callback de instancia anterior y restauración de tareas en curso cubiertos |
+| Cierre y reemplazo de terminal | Se invalida la instancia, se termina el proceso y se cancelan tareas del panel cerrado; los callbacks antiguos no actualizan un terminal nuevo |
+| UI de cola y lanzamiento | Terminales comunes no admiten tareas; el borrador se conserva si no se acepta; los menús no reemplazan un agente ocupado ni un job en foreground |
+| Detección durante salida continua | La evaluación se agrupa cada 150 ms sin mover su plazo al recibir otro bloque; los timers de confirmación solo existen mientras hay disponibilidad candidata |
+
+Verificación final: **163 tests Swift y nueve tests Python, cero fallos; builds Debug y Release correctos**. Los cuatro tests Python nuevos ejercitan PTYs reales con `/bin/cat` y `/bin/sh`, utilizando el comprobador de procesos de producción compilado en un ejecutable temporal. Comprueban rechazo de un shell con prompt imitado, identidad incorrecta, recepción literal de pegado multilínea y ausencia de un shell después de salir el proceso. Los otros cinco tests Python conservan la cobertura del appcast. La resolución de los ejecutables locales de Claude y OpenCode también pasó con el entorno real de login, sin arrancar agentes ni enviarles prompts.
+
+La revisión automática de 58 archivos Swift/Python no encontró coincidencias de los patrones de secretos buscados. Se comprobaron el destino ligado al panel, la ausencia de entrega diferida al shell y los guards de instancia. `git diff --check` pasa. Los builds no incorporan mensajes nuevos de warning frente a la primera tanda. No se agregó acceso a base de datos ni queries por elemento. El coste de resolver el entorno ocurre al abrir un agente, no por cada tarea. A08 y A09 conservan sus reproducciones pendientes y no se ampliaron en esta tanda.
+
+Límites: los tests unitarios no montan SwiftUI ni SwiftTerm. Las pruebas de PTY verifican el proceso y el transporte con fixtures, sin una conversación real con Claude/OpenCode. La disponibilidad sigue siendo una inferencia sobre el TUI, no un protocolo de ACK del agente. Un cambio de interfaz no reconocido bloquea la cola. `running` indica que el transporte aceptó el envío; no garantiza recepción o ejecución exactamente una vez. La restauración cancela tareas persistidas en curso y tareas antiguas sin panel; conserva las pendientes vinculadas a un panel. La persistencia mantiene su debounce, por lo que una caída antes de guardar el estado de envío puede recuperar el último estado persistido. Garantizar entrega exactamente una vez requiere un protocolo con el agente y persistencia coordinada. Se confía en los ejecutables instalados en el PATH del usuario, igual que al lanzar el agente manualmente.
+
+No se hicieron commits ni operaciones Git de escritura. La evidencia de esta tanda queda en `/tmp/notchly-batch2-tests-final.log`, `/tmp/notchly-batch2-python-final.log`, `/tmp/notchly-batch2-debug-final.log`, `/tmp/notchly-batch2-release-final.log`, `/tmp/notchly-batch2-security.json`, `/tmp/notchly-batch2-login.log` y `/tmp/notchly-batch2-audit.log`.
+
+## Tercera tanda: límites y acceso asíncrono a datos
+
+Se mantienen los límites existentes de 5 MiB por log y 500 comandos por carpeta. El usuario eligió excluir del almacenamiento y autocompletado los comandos mayores de 16 KiB, sin truncarlos ni modificar su ejecución. La importación de zsh sigue activa y la retención visible de tareas no cambió.
+
+| Cambio | Criterio demostrado |
+| --- | --- |
+| Rotación de historial en cada flush | El log no supera 5 MiB al terminar el flush; si crece, se conserva una cola de hasta 3 MiB, incluso sin saltos de línea. No se lee el archivo entero para rotar |
+| Lecturas y escrituras privadas | Descriptores para archivos regulares, rechazo de FIFO y symlinks, lectura por ventana y escritura atómica con temporal `0600`; directorios `0700` con verificación de propietario |
+| Retención de comandos | 500 tras carga, importación, registro y guardado; orden por frecuencia y recencia, sin truncar texto. Entradas con controles de terminal se omiten y los contadores no desbordan |
+| Lectura de zsh | Como máximo los últimos 2 MiB, hasta 500 comandos válidos; se descarta una línea inicial cortada. No se carga el historial completo |
+| Cachés de comandos | Hasta 32 directorios y un presupuesto de 8 MiB por caché y por conjunto de guardados pendientes, calculado con texto y un coste por entrada. Las claves equivalentes se normalizan en el worker |
+| Caché del ranker | Hasta 2.048 entradas y 2 MiB de texto; los resultados de ranking existentes siguen pasando los tests |
+| Estado de importación | Un identificador de ejecución en cada archivo evita una colección creciente de directorios en memoria y conserva borrados tras evicción durante la misma ejecución |
+| Paleta y autocomplete | Carga asíncrona; la paleta indica carga y no ejecuta una selección incompleta. El ranking trabaja en su actor y rechaza resultados de otro panel, entrada o directorio |
+| Menús de checkpoints | Snapshot en segundo plano, refs parseadas una vez y agrupación por repositorio Git común, incluidos worktrees; acciones deshabilitadas hasta disponer de datos válidos |
+| Operaciones de worktree | Creación y descarte fuera de main, con exclusión por sesión y cierre solo tras éxito sobre la identidad capturada |
+| Arranque, OSC 7 y rutas | Configuración leída antes de pedir confianza, validación de shell en segundo plano y guards de solicitud/generación. OSC 7 conserva como máximo una validación activa y una pendiente; las rutas no usan un cwd pendiente |
+| Sesiones | Lectura y escritura en cola serial, como máximo un snapshot pendiente, rechazo de versiones futuras y flush al terminar. Sesiones solicitadas durante la carga se conservan al incorporar las restauradas |
+| Otros accesos de UI | Inspección de carpetas arrastradas, rutas de clic/menú y comprobaciones de Full Disk Access fuera de main; los resultados obsoletos no modifican el panel nuevo |
+
+Verificación: **187 tests Swift y nueve tests Python, cero fallos; builds Debug y Release correctos, sin nuevos mensajes de warning**. Se añadió una prueba con lectura de disco detenida por un semáforo para demostrar que el MainActor puede seguir ejecutándose. Las pruebas negativas cubren versiones incompatibles, FIFO, symlinks de archivos y de raíces de almacenamiento, comandos sobredimensionados, escape de terminal, evicción, borrado, reapertura y callbacks obsoletos. Los tests de PTY y de appcast de las tandas anteriores también pasan.
+
+### Comparación con fixtures
+
+| Caso | Antes | Después |
+| --- | --- | --- |
+| Importación del fixture de zsh | 1.154 comandos | 500 comandos |
+| Un append de 6 MiB sin newline | Log de 6.291.456 bytes | Log de 3.145.728 bytes |
+| Ranker con 10.000 comandos distintos | 10.000 entradas retenidas | 1.808 entradas, por debajo del máximo de 2.048 |
+| Menú con 1/10/50 sesiones compartiendo repo | 2/20/100 llamadas Git | 2/2/2 llamadas Git |
+| 50 worktrees con un Git común | Lectura por sesión | Dos llamadas Git para el conjunto |
+| 10.000 snapshots mientras se bloquea la escritura | No había coalescing del worker | Dos escrituras: la activa y el último snapshot |
+
+En el benchmark compilado con `-O`, 1.000 y 10.000 registros conservan 500 comandos y usan 37.500/38.000 bytes de presupuesto de caché. La ejecución y guardado tarda aproximadamente 100/1.543 ms en este fixture. Para 1.000/10.000 bloques de historial de 1 KiB, el log termina en 1.024.000/3.850.240 bytes y tarda aproximadamente 2,7/58,5 ms.
+
+Con una demora artificial de 2 ms por llamada Git, el menú de 50 sesiones pasa de aproximadamente 255 ms a 5,7 ms en el backend simulado. No es una medición de Git real ni de latencia de AppKit. El ranker conserva menos memoria pero su corrida de 10.000 operaciones tarda 4,55 ms antes y 5,76 ms después; no se afirma una mejora de CPU del ranker a partir de una muestra. El coste y la cantidad de consultas de Git quedan constantes al aumentar sesiones y worktrees de un mismo repositorio. La inspección de rutas ocurre una vez por directorio distinto, fuera de main; no hay base de datos ni ORM en este flujo.
+
+También se ejecutó el snapshot contra el repositorio real, con una allowlist limitada a `rev-parse` y `for-each-ref`: dos llamadas de lectura y detección correcta del repositorio. La creación y eliminación de worktrees siguen verificándose con ejecutores inyectados, sin crear commits ni modificar worktrees reales.
+
+Reproducciones: `python3 docs/audit_checks_2026_10_14.py` y `python3 docs/performance_checks_2026_10_14.py`. El segundo acepta `--baseline <directorio>` con fuentes anteriores para comparar, sin cambiar el código de la app. La captura de referencia de esta sesión está en `/var/folders/6g/xf0x7cdd6ds_bb0ywsx0vgtw0000gn/T/notchly-batch3-baseline-de6lvh3d`.
+
+La revisión automática examinó 63 archivos Swift/Python, sin coincidencias de los patrones de secretos buscados. Comprobó carga asíncrona, ausencia de colecciones ilimitadas de seeding, lectura acotada del historial, worker de sesiones y consultas del menú fuera de main. `git diff --check` pasa. No se agregó acceso a base de datos ni un N+1 de consultas. La política de tareas de la cola, los previews de A12 y las decisiones sobre OSC 52, URLs y renovación de confianza siguen pendientes.
+
+Límites: no se midieron FPS, latencia gráfica, RSS ni almacenamiento de red con Instruments. Los presupuestos de caché son cotas de texto/entradas y no una medición exacta de RAM del proceso, que también incluye metadatos, snapshots y buffers transitorios. La sincronización al terminar la aplicación se mantiene para drenar las escrituras. Los guards de solicitudes descartan resultados obsoletos; no interrumpen syscalls ya bloqueados en un filesystem. La cola de prompts mantiene los límites de ACK y crash descritos en la segunda tanda.
+
+Evidencia: `/tmp/notchly-batch3-tests-final.log`, `/tmp/notchly-batch3-python.log`, `/tmp/notchly-batch3-debug-final.log`, `/tmp/notchly-batch3-release-final.log`, `/tmp/notchly-batch3-performance.json`, `/tmp/notchly-batch3-before.log`, `/tmp/notchly-batch3-after.log`, `/tmp/notchly-batch3-real-git-read.log` y `/tmp/notchly-batch3-security.json`. No se hicieron commits ni operaciones Git de escritura.
+
+## Cuarta tanda: pegado y previews
+
+Cmd+V y el menú contextual usan el mismo override de `paste(_:)` y la misma política pura. Se eliminan controles C0/C1 salvo tab y LF, se conservan espacios y Unicode, y se añade un único par de delimitadores si el terminal habilitó bracketed paste. El pegado manual no añade Enter. La cola comparte el framing y mantiene su envío explícito con Enter, sujeto a las puertas de la segunda tanda. Con bracketed paste desactivado, las líneas siguen teniendo el comportamiento normal del shell; no se promete protección que ese modo no ofrece.
+
+| Caso | Antes | Después |
+| --- | --- | --- |
+| Cmd+V y menú contextual | Saneamiento y framing distintos | Misma política, sin delimitadores inyectables ni envío adicional |
+| FIFO, dispositivos, directorios y symlinks finales | Bastaba que la ruta existiera; posible lectura bloqueada | `O_NONBLOCK`, `O_NOFOLLOW` y `fstat` exigen un archivo regular |
+| Lectura de archivo creciente | `Data(contentsOf:)` sin límite de bytes | Bloques de hasta 64 KiB, máximo 5 MiB y detección de crecimiento sobre el límite |
+| Imagen comprimida pequeña con dimensiones grandes | Decodificación sin límite de píxeles | Metadatos antes de decodificar, máximo 16.000.000 píxeles, primer frame y transformación de orientación |
+| Preview reemplazado, cancelado o cerrado | Worker detached podía publicar o abrir otra app | Cancelación propagada, token vigente, epoch y solicitud actual antes de mostrar, abrir o cerrar |
+| Resaltado diferido de línea | Podía desplazarse con un callback anterior | Token del render y desmontaje invalidan el callback; cambiar línea del mismo texto se refleja |
+
+Cada apertura tiene un UUID nuevo, incluso al reabrir el mismo archivo y línea. El contenido visible y el botón de apertura se vinculan a ese UUID, de modo que una solicitud nueva no muestra el resultado anterior antes de iniciar su carga. Una tarea cancelada o de otra solicitud tampoco puede invalidar la carga vigente al arrancar.
+
+Los bytes de imágenes se leen desde el descriptor validado y ImageIO trabaja sobre esos bytes, sin reabrir la ruta para la decodificación. Los errores de acceso y tipos rechazados cierran el preview sin fallback externo. Los archivos regulares grandes o de formato no soportado conservan la apertura externa solo para la solicitud vigente. El botón de apertura manual permanece deshabilitado durante la carga.
+
+Verificación final: **207 tests Swift y nueve tests Python, cero fallos; builds Debug y Release correctos, sin nuevos mensajes de warning**. Los 20 tests Swift nuevos comprueban controles y framing, lectura exacta de 5 MiB, crecimiento tras `fstat`, cancelación entre bloques y del padre, FIFO, dispositivos, symlinks, UTF-8, fallback, dimensiones con overflow y resultado obsoleto al cerrar/reabrir. Un PNG válido de 4001 x 4000 píxeles pesa menos de 5 MiB y se rechaza antes de decodificar por superar el límite de píxeles. Se sustituyó un primer fixture BMP incompleto que ImageIO rechazaba antes de exponer metadatos, sin reducir el criterio del test.
+
+La revisión automática de 65 archivos Swift/Python no encontró coincidencias de patrones de secretos. Comprobó la ruta común de pegado, lectura regular, cancelación, orden de validación y guards antes de la apertura externa. `git diff --check` pasa. No se agregó base de datos ni consultas por elemento. La reproducción `python3 docs/audit_checks_2026_10_14.py` ahora cubre cuatro tipos rechazados, texto conservado, fallback regular, cierre, reemplazo, cancelación y framing, además de las regresiones anteriores.
+
+Límites: los tests del target no montan SwiftUI/SwiftTerm ni simulan Cmd+V en una ventana real. Cubren las políticas y el loader de producción; los builds verifican la integración nativa y las pruebas de PTY mantienen la cobertura de transporte. La cancelación se comprueba entre bloques y fases, pero no puede interrumpir una syscall o llamada de ImageIO que ya esté ejecutándose. El máximo de píxeles acota la imagen resultante, no todo el RSS ni los buffers internos del decoder. La apertura externa usa una ruta mediante Launch Services; no fija la identidad del archivo si otro proceso lo reemplaza después de la lectura. Las decisiones de OSC 52, URLs, confianza y distribución quedan fuera de esta tanda.
+
+Se revisó el diff acumulado de las cuatro tandas y sus dependencias, incluida la política GPU opt-in y la integración existente de cola y acciones del notch. La identidad efectiva de autor y committer es `Eduardo Maldonado <acevedo.eduardo@outlook.com>`; la configuración local no reemplaza el valor global. El usuario autorizó guardar los cambios verificados en un commit, sin push.
+
+Evidencia: `/tmp/notchly-batch4-tests-final.log`, `/tmp/notchly-batch4-python.log`, `/tmp/notchly-batch4-debug-final.log`, `/tmp/notchly-batch4-release-final.log`, `/tmp/notchly-batch4-audit.log`, `/tmp/notchly-batch4-security.json` y `/tmp/notchly-batch4-review.diff`.
+
+## Resultados de verificación de la auditoría inicial
+
+| Verificación | Resultado |
+| --- | --- |
+| Suite `NotchlyTests` | 131 tests, 0 fallos; ejecución de tests de 0.124 s, sin incluir compilación |
+| Build Debug de la app | Bloqueado: Xcode 27.0 no tiene Metal Toolchain para compilar los shaders de SwiftTerm |
+| Reproducciones aisladas | Ejecutadas con fuentes actuales y datos sintéticos en directorios temporales |
+| Sintaxis de scripts | `bash -n` y parsing de Python correctos |
+| Búsqueda automática de secretos | 58 archivos de fuentes, scripts y configuración; sin coincidencias de los patrones de claves privadas, tokens GitHub, claves AWS y claves OpenAI buscados |
+| Rendimiento de la app en ejecución | No medido: Notchly no estaba ejecutándose y el build está bloqueado |
+
+Los tests compilan lógica pura sin app host, SwiftTerm ni Sparkle. No validan la integración de PTY, acciones de SwiftUI, notificaciones, Metal o actualizaciones. La búsqueda de secretos por patrones no cubre todo formato posible ni el historial Git. No se ejecutaron comandos Git de escritura, publicaciones, restauraciones ni borrados de worktrees.
+
+Reproducción: `python3 docs/audit_checks_2026_10_14.py`. El script compila fuentes en un directorio temporal, sustituye el directorio personal por un fixture para los almacenes de comandos e historial y reemplaza el ejecutable del runner por un productor sintético de salida. El código de la aplicación permanece intacto.
+
+## Hallazgos de prioridad alta
+
+### A01 Sparkle tiene vulnerabilidades conocidas
+
+Ubicación: `Notchy.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`, versión 2.9.1; `Notchy/AppDelegate.swift:115`, inicio del updater.
+
+La versión fijada está dentro de los rangos afectados de cinco avisos oficiales. Dos avisos de severidad alta afectan versiones hasta 2.9.5 y se corrigen en 2.9.6: [movimiento de archivos mediante ruta sin resolver](https://github.com/sparkle-project/Sparkle/security/advisories/GHSA-3x7w-j75x-ppq5) y [limpieza de caché mediante symlink cuando el updater corre como root](https://github.com/sparkle-project/Sparkle/security/advisories/GHSA-4v99-qgq9-6pxp). La explotación requiere condiciones locales y, según el aviso, ejecución privilegiada del instalador o updater; no se ha demostrado esa explotación en Notchly.
+
+También afectan 2.9.1 los avisos de [traversal en actualizaciones delta](https://github.com/sparkle-project/Sparkle/security/advisories/GHSA-hg88-v3cw-3qrh), [corrección incompleta del traversal](https://github.com/sparkle-project/Sparkle/security/advisories/GHSA-gmj2-gq3j-vqmj) y [suplantación de metadatos por XPC](https://github.com/sparkle-project/Sparkle/security/advisories/GHSA-g3hp-f6mg-559v). Los dos problemas delta requieren una actualización firmada maliciosa, normalmente una clave EdDSA comprometida. El appcast actual distribuye DMG completos; no se observó una ruta delta activa. El aviso XPC afecta metadatos de la UI, no la integridad del código instalado.
+
+Actualizar a una versión que contenga todas las correcciones. La versión estable anunciada al revisar es [Sparkle 2.10.0](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.0). Verificar el lockfile, el build y el ciclo real de actualización con un bundle de pruebas antes de distribuir.
+
+### A02 La cola puede ejecutar prompts en un shell
+
+Ubicación: `Notchy/SessionStore.swift:193` y `:202`; `Notchy/TerminalManager.swift:1577`; `Notchy/PanelContentView.swift:490`.
+
+La cola se ofrece para cualquier sesión, incluida una terminal común. El único requisito para enviar es el estado agregado `.idle` o `.taskCompleted`. No confirma que un agente sea el proceso destinatario ni que haya terminado de arrancar. Después envía el texto como entrada cruda con Enter. En una terminal común, un prompt con sintaxis de shell se ejecuta como comando. Si el terminal todavía no existe, `sendCommand` devuelve sin hacer nada y la tarea ya quedó marcada `running`.
+
+La prueba del modelo confirma que los prompts conservan ESC y saltos de línea. La prueba de envío crudo a un shell sintético imprime `AUDIT_PROMPT_REACHED_SHELL`. Estas pruebas verifican el modelo y el efecto en el shell; la carrera de montaje y arranque procede del flujo de código, sin prueba gráfica de extremo a extremo.
+
+Vincular cada entrega a un panel y generación, verificar que el agente está listo, y cambiar a `running` únicamente cuando la entrega se confirme. Rechazar la cola en terminales comunes es el cambio de alcance mínimo. Si se desea arrancar un agente automáticamente desde la cola, requiere una decisión de producto. Conservar prompts multilínea mediante pegado protegido, neutralizando bytes de control.
+
+### A03 Las sesiones exponen texto sensible a otros usuarios locales
+
+Ubicación: `Notchy/SessionPersistence.swift:38`; `Notchy/TerminalSession.swift:202`.
+
+La persistencia no impone permisos. Con umask `022`, la prueba crea el directorio con `0755` y `sessions.json` con `0644`. El archivo incluye comandos personalizados, prompts y el último resumen. Si los directorios antecesores permiten atravesar la ruta, otro usuario local puede leer esos datos. Los permisos de `history/` y `commands/` no protegen este archivo hermano.
+
+Imponer `0700` en el almacén y `0600` en sesiones, temporales y backups, también al corregir archivos existentes. Mantener escritura atómica y comprobar permisos tras reescritura y recuperación de corrupción.
+
+### A04 Los checkpoints usan el directorio padre del proyecto
+
+Ubicación: `Notchy/SessionStore.swift:625`, `:672`, `:694` y `:717`; `Notchy/AppDelegate.swift:389`, `:407` y `:465`; `Notchy/SessionTabBar.swift:262` y `:477`.
+
+`createSession(forDirectory:)` guarda el directorio del proyecto en `projectPath`. Las operaciones de checkpoints aplican después `deletingLastPathComponent`. Para `/repos/app`, operan desde `/repos`. Si el padre no es un repositorio, la funcionalidad falla. Si pertenece a otro repositorio, pueden guardar o restaurar archivos de ese repositorio. Dentro de un monorepo también cambia el alcance de restauración de `.`.
+
+La transformación de ruta se comprobó con un fixture. No se ejecutó una restauración Git. Usar el directorio del proyecto y definir explícitamente si el snapshot cubre el proyecto o toda la raíz Git. Verificar los argumentos con un runner simulado y casos de repositorios anidados y proyectos en subdirectorios.
+
+### A05 Descartar un worktree usa un directorio mutable
+
+Ubicación: `Notchy/SessionStore.swift:822`; `Notchy/WorktreeManager.swift:105`; `Notchy/TerminalManager.swift:1457`.
+
+Al descartar, la ruta enviada a `git worktree remove --force` es `s.workingDirectory`. Ese valor cambia al ejecutar `cd` y también mediante OSC 7 emitido por cualquier programa. Si pasa a apuntar a otro worktree registrado del mismo repo, el usuario puede confirmar el descarte de una pestaña y borrar el otro worktree con sus cambios. Si apunta a un subdirectorio, el descarte puede fallar y la sesión se cierra de todas formas.
+
+El flujo se confirmó por lectura; no se borraron worktrees para probarlo. Usar una identidad estable del worktree, verificar que ruta, repo y rama corresponden al recurso creado por Notchly y detener la operación si hay error. La prueba debe simular cambios de cwd y OSC 7, comprobar el destino y garantizar que un fallo no cierre la sesión ni continúe con un borrado de rama.
+
+### A06 Los ejecutores de Git pueden bloquearse indefinidamente
+
+Ubicación: `Notchy/CheckpointManager.swift:71`; `Notchy/WorktreeManager.swift:50`.
+
+Ambos ejecutores llaman a `waitUntilExit()` antes de drenar stdout y stderr. Si cualquiera de las tuberías se llena, el proceso espera a que se lea y el padre espera a que termine. Ninguno tiene timeout. En WorktreeManager además se lee stderr únicamente después de leer stdout, lo que también necesita drenaje concurrente.
+
+La reproducción conserva el método de CheckpointManager y cambia únicamente ejecutable y argumentos por un proceso que produce 2 MiB. Se bloquea más de 3 segundos con stdout y con stderr, hasta que el supervisor mata el grupo de la prueba. El control que drena antes de esperar termina dentro del timeout y recoge los 2 MiB completos en ambos casos.
+
+Drenar ambas salidas mientras el proceso corre, limitar bytes retenidos sin dejar de drenar, y añadir cancelación y timeout. Como existen dos implementaciones idénticas con el mismo defecto, un runner compartido pequeño evita corregir una y dejar la otra vulnerable al bloqueo. Comprobar salida simultánea, fallo, timeout y cancelación.
+
+## Fiabilidad y rendimiento
+
+### A07 La cola se atasca tras reinicios y tareas breves
+
+Ubicación: `Notchy/TerminalSession.swift:33` y `:169`; `Notchy/SessionStore.swift:542` y `:578`.
+
+La prueba guarda una tarea `running`, restaura la sesión y agrega otra: `startNext()` devuelve nil porque la primera sigue `running`, aunque su proceso terminó al salir de la app. Además, `finishRunning()` solo ocurre en una transición agregada a `.taskCompleted`; las tareas de menos de 7 segundos se excluyen de esa transición. Un cierre del agente o una interrupción tampoco recupera la tarea. La cola pertenece a la sesión, pero el envío usa el panel enfocado en ese instante: cambiar el foco puede dirigir la siguiente tarea a otro panel.
+
+Separar el estado de ejecución de las notificaciones, conservar el panel destinatario y tratar restauración, cancelación y muerte del proceso como transiciones explícitas. Probar tareas breves, cambio de foco, varios paneles, cierre antes de entrega y reinicio con una tarea pendiente.
+
+### A08 Los límites de almacenamiento no se cumplen en todos los caminos
+
+Ubicación: `Notchy/SessionHistoryManager.swift:228`; `Notchy/CommandStore.swift:197`; `Notchy/AutocompleteRanker.swift:21`; `Notchy/TerminalSession.swift:33`.
+
+La rotación del historial exige encontrar un salto de línea en los últimos 3 MiB. Con salida que nunca contiene `\n`, retorna sin rotar. El fixture conserva un archivo de 6,291,456 bytes, por encima del límite de 5 MiB. A medida que crece, cada nueva revisión de tamaño vuelve a leer el archivo completo en memoria.
+
+La importación de comandos tampoco aplica el límite de 500. Con 500 comandos sintéticos de zsh, el almacén termina con 1,154 entradas al agregar los defaults. `loadCommands` tampoco limita los datos cargados. Cada carpeta replica el historial global, incluso comandos que pueden contener credenciales.
+
+La cola retiene todas las tareas completadas y sus prompts, y los persiste juntos. `lowercasedCache` conserva cada comando distinto durante toda la ejecución, sin expulsión. Este crecimiento se establece por el código; no se midió consumo RSS de una sesión larga.
+
+Rotar usando un máximo estricto aun sin delimitador, leyendo solo la cola necesaria; aplicar el límite tras carga e importación; acotar tareas finalizadas y caché. Para retención de prompts e importación de historial, confirmar la política de privacidad antes de cambiar lo visible al usuario. Medir 1,000 y 10,000 operaciones con datos sintéticos.
+
+### A09 Persisten operaciones de disco y Git en el hilo de UI
+
+Ubicación: `Notchy/AppDelegate.swift:380` y `:405`; `Notchy/SessionStore.swift:425` y `:822`; `Notchy/CommandPaletteView.swift:26`; `Notchy/CommandStore.swift:111`; `Notchy/ProjectConfig.swift:53`; `Notchy/TerminalManager.swift:1473`.
+
+La construcción del menú ejecuta un `rev-parse` y un `for-each-ref` por sesión elegible: 2N procesos síncronos antes de mostrarlo. No es un N+1 de base de datos, pero tiene la misma amplificación por fila. Con diez sesiones son veinte ejecuciones, incluso si comparten repo. La creación y el descarte de worktrees también esperan a Git desde SessionStore, aislado al MainActor.
+
+La paleta espera con `queue.sync` a una cola que también realiza escritura y carga de archivos: una caché caliente no garantiza que la cola esté libre. El prefetch reduce fallos de caché, pero no elimina esta espera. La configuración de confianza y la validación OSC 7 hacen consultas de disco en main, lo que puede bloquear con volúmenes lentos.
+
+Preparar snapshots asíncronos para el menú, agrupar por repo, ejecutar operaciones Git fuera de main y usar entrega asíncrona para comandos. Medir número de procesos y tiempo de respuesta con 1, 10 y 50 sesiones, repositorios compartidos y almacenamiento lento. No hay base de datos ni ORM propios en esta app; no se introdujo ningún acceso a datos nuevo en la aplicación durante la auditoría.
+
+### A10 El debounce puede impedir detectar actividad continua
+
+Ubicación: `Notchy/TerminalManager.swift:429`.
+
+Cada chunk mueve el timer a 150 ms en el futuro. Si llegan datos con intervalos menores de 150 ms, la clasificación puede quedar aplazada todo el tiempo. Esto retrasa estados, prevención del sleep y avance de la cola. No es cierto que la evaluación esté garantizada cada 150 ms.
+
+Usar evaluación coalescida con espera máxima y comprobación final al quedar quieto. Probar con reloj controlado que un flujo continuo durante varios segundos produce evaluaciones acotadas, sin una evaluación por chunk.
+
+### A11 Una versión futura del archivo de sesiones se puede perder
+
+Ubicación: `Notchy/SessionPersistence.swift:85`; `Notchy/SessionStore.swift:238` y `:273`.
+
+Una versión desconocida retorna nil sin conservar backup. La prueba con `version = 999` devuelve nil y cero backups. SessionStore interpreta esa respuesta como ausencia de sesiones, puede crear una terminal nueva y guardar sobre el archivo. Un downgrade puede perder el estado de una versión más reciente.
+
+Distinguir archivo ausente, corrupto e incompatible. Preservar el archivo incompatible y evitar sobrescribirlo hasta decidir cómo recuperar. Verificar que abrir y cerrar una versión antigua deja los bytes intactos.
+
+### A12 La previsualización no limita el tipo de archivo ni las cargas obsoletas
+
+Ubicación: `Notchy/FilePreviewView.swift:113`; `Notchy/TerminalManager.swift:1016`.
+
+La ruta solo necesita existir. El tamaño puede ser cero o desconocido, y `Data(contentsOf:)` no exige archivo regular: una FIFO o un dispositivo puede bloquear o producir datos sin límite. El trabajo detached continúa al cerrar o cambiar el preview; su resultado puede abrir externamente un archivo cuyo preview ya fue cancelado. Un archivo comprimido de imagen pequeño tampoco garantiza una imagen decodificada pequeña.
+
+Aceptar archivos regulares, limitar lectura por descriptor y dimensiones de imágenes, y comprobar cancelación e identidad de solicitud antes de publicar el resultado o abrir una aplicación externa. Probar FIFO, archivo grande, cambio rápido de solicitud y cierre durante lectura.
+
+### A13 Actualizar una versión anterior elimina versiones nuevas del appcast
+
+Ubicación: `scripts/update-appcast.py:67`.
+
+La regex de sustitución puede empezar en un `<item>` anterior y atravesar varios hasta encontrar la versión buscada. El fixture empieza con versiones 3.0.0, 2.0.0 y 1.0.0. Al actualizar 2.0.0 con el script real copiado al entorno temporal, quedan únicamente 2.0.0 y 1.0.0. Se pierde 3.0.0 y la actualización más nueva deja de anunciarse.
+
+Manipular los nodos XML por versión o limitar el match a un solo item. Verificar actualización de primera, intermedia y última versión, idempotencia y atributos XML correctamente escapados.
+
+## Superficies que requieren decisiones de seguridad
+
+### Entrada de portapapeles y enlaces
+
+`TerminalManager.swift:1080` sanea el pegado del menú contextual, pero no sobrescribe `paste(_:)`. Cmd+V hereda el método de SwiftTerm 1.12.0 en `MacTerminalView.swift:1861`, que envía contenido sin ese saneamiento. El menú contextual, por su parte, envía el texto directamente y omite bracketed paste; puede ejecutar líneas que Cmd+V habría protegido como un único pegado. Unificar ambas rutas preservando el pegado protegido es una corrección concreta.
+
+SwiftTerm procesa OSC 52 en `Terminal.swift:1733` y escribe en el portapapeles mediante `MacLocalTerminalView.swift:107`. Por tanto, un proceso, incluido un comando remoto por SSH, puede sustituir el portapapeles sin gesto de copia. Es una función legítima de terminal que necesita una política visible: desactivada, permiso explícito o aceptación de ese comportamiento. No se tocó el portapapeles real durante las pruebas.
+
+`requestOpenLink` en `TerminalManager.swift:1451` exige Cmd, pero acepta cualquier esquema de URL recibido por OSC 8. La lista de prefijos del detector de texto no restringe ese callback. Definir esquemas permitidos y cómo confirmar archivos o aplicaciones locales evita delegar todo contenido de terminal a Launch Services.
+
+### Confianza y permisos del sistema
+
+La confianza de `.notchy.json` se conserva por ruta y cubre cambios futuros de su comando y variables, según `ProjectConfig.swift:61`. Es una política de confianza en el proyecto completo. Si se desea confiar solo en el contenido revisado, hay que guardar una huella y volver a solicitar confianza cuando cambie. No tratar ese cambio de producto como un fix silencioso.
+
+La app no está sandboxed y solicita Full Disk Access. Su función de terminal justifica ejecutar comandos del usuario, pero FDA amplía también el alcance de esos procesos. Mantener el permiso opcional y revisar si basta acceso selectivo para los flujos que lo usan. No se verificó un bypass de TCC.
+
+### Distribución y CI
+
+El workflow usa firma ad-hoc y no notariza el bundle. Refirmar componentes con `|| true` puede ocultar errores antes de publicar. La firma EdDSA de Sparkle y HTTPS ya están configurados: no falta toda protección de actualizaciones. Developer ID y notarización requieren identidad y configuración de distribución. [Documentación oficial de Sparkle](https://sparkle-project.org/documentation/).
+
+CI ejecuta lógica pura en PRs y compila la app al publicar, pero la release no depende de los tests ni verifica la aplicación completa antes de ese punto. Añadir build de app en PRs y tests como requisito de release, fijar Actions por SHA, limitar permisos por job y limpiar el archivo temporal de la clave con trap son mejoras concretas de la cadena de distribución.
+
+## Controles ya presentes
+
+- Gate de confianza para `.notchy.json`, bloqueo de variables de carga y archivos de inicio, y validación de ubicación del shell.
+- Escapado de rutas para el shell y saneamiento de nombres y resúmenes visibles.
+- Aislamiento del índice temporal de checkpoints con permisos `0700` y argumentos Git separados del shell.
+- Historial y comandos con directorios `0700`, archivos `0600`, escritura agrupada y caché de directorios limitada.
+- Persistencia atómica, tareas de confirmación cancelables y políticas testeadas de repaint y GPU.
+- Repaint forzado restringido al panel visible y no key; el MTKView de SwiftTerm está pausado y dibuja por invalidación, por lo que no se confirmó un bucle Metal continuo en reposo.
+
+No se encontraron endpoints HTTP propios, SQL, renderizado de HTML de usuario ni claves privadas incrustadas en las fuentes examinadas. Las recomendaciones web de CSRF, CORS y paginación SQL no son aplicables al núcleo nativo. Los agentes externos, comandos ejecutados por el usuario y servicios de esos agentes quedan fuera del código propio de Notchly.
+
+## Plan de correcciones para confirmar
+
+1. Restablecer la verificación completa instalando el componente Metal de Xcode; ejecutar build y suite. No cambiar preferencias del usuario ni su shell para compensar el fallo.
+2. Corregir permisos de sesiones, selección de directorio de checkpoints, identidad de worktrees, drenaje y timeout de procesos, conservación de versiones desconocidas y actualización del appcast. Actualizar Sparkle a una versión corregida. Cubrir cada defecto con una prueba que reproduzca el comportamiento actual.
+3. Corregir la entrega y recuperación de la cola. Confirmar primero si la cola rechaza terminales comunes o arranca un agente; fijar el panel destinatario y la política de tareas interrumpidas. Mantener notificaciones independientes de la ejecución.
+4. Hacer efectivos los límites de historial y comandos, acotar cachés y sacar los accesos bloqueantes de main. Confirmar la retención visible de tareas y la importación del historial antes de modificar su comportamiento.
+5. Unificar pegado y resolver previews cancelados. Acordar políticas de OSC 52, esquemas URL y renovación de confianza. Mejorar CI y distribución según la identidad de firma disponible.
+
+Aceptar cada tanda únicamente con build de app, tests relevantes y regresión de las sesiones existentes. Para rendimiento, comparar antes y después apertura de terminal, respuesta del menú y paleta, CPU con panel oculto y visible, y memoria/disco después de cargas sostenidas. Las reproducciones actuales demuestran defectos; no son un benchmark de una versión corregida.
+
+## Evidencia de las reproducciones
+
+```text
+SESSION_DIRECTORY_MODE=755
+SESSION_FILE_MODE=644
+QUEUE_STUCK_AFTER_RESTORE=true
+FUTURE_VERSION_RETURNS_NIL=true; BACKUPS=0
+QUEUED_PROMPT_RETAINS_ESC=true; RETAINS_NEWLINE=true
+PROJECT_PARENT=/tmp/fixture
+SEEDED_COMMANDS=1154; DECLARED_CAP=500
+NO_NEWLINE_LOG_BYTES=6291456; DECLARED_CAP=5242880
+WAIT_BEFORE_DRAIN_STDOUT=blocked_after_3s
+WAIT_BEFORE_DRAIN_STDERR=blocked_after_3s
+DRAIN_CONTROL_STDOUT=DRAINED_BYTES=2097152
+DRAIN_CONTROL_STDERR=DRAINED_BYTES=2097152
+RAW_PROMPT_AT_SHELL=AUDIT_PROMPT_REACHED_SHELL
+APPCAST_VERSIONS_AFTER_UPDATING_2=["2.0.0", "1.0.0"]
+```
+
+Limitaciones: no hubo build completo, pruebas gráficas de extremo a extremo, fuzzing del parser del terminal, evaluación del instalador privilegiado ni mediciones en Instruments. La cobertura global del código propio no equivale a certificación de seguridad de la app y sus agentes externos.

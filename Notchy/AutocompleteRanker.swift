@@ -1,6 +1,6 @@
 import Foundation
 
-struct AutocompleteSuggestion: Equatable {
+nonisolated struct AutocompleteSuggestion: Equatable {
     let command: String
     let score: Double
 }
@@ -8,23 +8,32 @@ struct AutocompleteSuggestion: Equatable {
 /// Ranks stored commands against what the user has typed. Split out from
 /// `AutocompleteEngine` so the scoring can be exercised with a fixed command
 /// list and a fixed `now`, without touching CommandStore's disk-backed cache.
-final class AutocompleteRanker {
+nonisolated final class AutocompleteRanker {
     let maxSuggestions: Int
 
     init(maxSuggestions: Int = 7) {
         self.maxSuggestions = maxSuggestions
     }
 
-    /// Caches lowercased forms of command strings so the per-keystroke loop
-    /// doesn't reallocate them. Bounded by the universe of unique commands
-    /// the user has ever seen (~hundreds), so unbounded growth is not a concern.
+    static let maxCachedCommands = 2_048
+    static let maxCacheBytes = 2 * 1024 * 1024
+    private(set) var cachedBytes = 0
     private var lowercasedCache: [String: String] = [:]
+    var cachedCommandCount: Int { lowercasedCache.count }
 
     private func lowercased(_ source: String) -> String {
         if let cached = lowercasedCache[source] { return cached }
-        let lc = source.lowercased()
-        lowercasedCache[source] = lc
-        return lc
+        let lower = source.lowercased()
+        if source.utf8.count <= CommandRetention.maxCommandBytes {
+            let cost = source.utf8.count + lower.utf8.count
+            if lowercasedCache.count >= Self.maxCachedCommands || cachedBytes + cost > Self.maxCacheBytes {
+                lowercasedCache.removeAll(keepingCapacity: true)
+                cachedBytes = 0
+            }
+            cachedBytes += cost
+            lowercasedCache[source] = lower
+        }
+        return lower
     }
 
     func rank(input: String, commands: [StoredCommand], now: Date = Date()) -> [AutocompleteSuggestion] {

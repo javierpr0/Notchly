@@ -258,8 +258,8 @@ struct SessionTab: View {
     /// every tab's onAppear and again on every hover, and blocking git on main
     /// made hovering the strip hitch.
     private func refreshLatestCheckpoint() {
-        guard let dir = session.projectPath else { return }
-        let projectDir = (dir as NSString).deletingLastPathComponent
+        guard let dir = session.checkpointDirectory else { return }
+        let projectDir = dir
         let projectName = session.projectName
         Task {
             latestCheckpoint = await Task.detached(priority: .utility) {
@@ -402,7 +402,7 @@ struct SessionTab: View {
                 }
 
                 Button(L10n.shared.openInWorktree) {
-                    SessionStore.shared.createWorktreeSession(from: session.id)
+                    Task { await SessionStore.shared.createWorktreeSession(from: session.id) }
                 }
 
                 Divider()
@@ -473,13 +473,7 @@ struct SessionTab: View {
         .alert(L10n.shared.restoreLastCheckpointMenu, isPresented: $showRestoreConfirmation) {
             Button(L10n.shared.restore, role: .destructive) {
                 if let checkpoint = latestCheckpoint {
-                    guard let dir = session.projectPath else { return }
-                    let projectDir = (dir as NSString).deletingLastPathComponent
-                    do {
-                        try CheckpointManager.shared.restoreCheckpoint(checkpoint, to: projectDir)
-                    } catch {
-                        NSLog("Notchly: checkpoint restore failed: \(error.localizedDescription)")
-                    }
+                    SessionStore.shared.restoreCheckpoint(checkpoint, for: session.id)
                 }
             }
             Button(L10n.shared.cancel, role: .cancel) {}

@@ -11,7 +11,7 @@ private class ClickThroughContainerView: NSView {
     override func layout() {
         super.layout()
         guard let terminal = subviews.first else { return }
-        let scale = window?.backingScaleFactor ?? 2
+        let scale = backingScale()
         let snapped = NSRect(
             x: 0,
             y: 0,
@@ -20,6 +20,47 @@ private class ClickThroughContainerView: NSView {
         )
         if terminal.frame != snapped {
             terminal.frame = snapped
+        }
+        syncContentsScale()
+    }
+
+    /// SwiftTerm sets `wantsLayer = true` but never assigns `contentsScale`
+    /// (see MacTerminalView.setup()). AppKit seeds it from the window at
+    /// attach time, but a floating panel dragged between displays of
+    /// different DPI — internal Retina to an external 1x monitor and back —
+    /// can leave the terminal's layer holding the *previous* scale. The
+    /// layer then renders at one density and gets resampled to another,
+    /// which reads as intermittently blurry text.
+    ///
+    /// AppKit calls `viewDidChangeBackingProperties` on exactly that
+    /// transition, so re-stamp the scale here and force a full repaint:
+    /// SwiftTerm caches glyph runs and would otherwise redraw only dirty
+    /// rows at the stale density.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        syncContentsScale()
+        needsLayout = true
+        for view in subviews {
+            view.setNeedsDisplay(view.bounds)
+        }
+    }
+
+    private func backingScale() -> CGFloat {
+        window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+    }
+
+    /// Propagates the current backing scale to this view's layer and to the
+    /// terminal subview's layer. Assigning an unchanged value still marks the
+    /// layer dirty, so guard on a real change to avoid needless repaints.
+    private func syncContentsScale() {
+        let scale = backingScale()
+        if let layer, layer.contentsScale != scale {
+            layer.contentsScale = scale
+        }
+        for view in subviews {
+            guard let layer = view.layer, layer.contentsScale != scale else { continue }
+            layer.contentsScale = scale
+            layer.setNeedsDisplay()
         }
     }
 }
@@ -34,6 +75,8 @@ struct TerminalSessionView: NSViewRepresentable {
     class Coordinator {
         var currentSessionId: UUID?
         var currentGeneration: Int = 0
+        var attachmentTask: Task<Void, Never>?
+        deinit { attachmentTask?.cancel() }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -57,8 +100,26 @@ struct TerminalSessionView: NSViewRepresentable {
     private func attachTerminal(to container: NSView, context: Context) {
         context.coordinator.currentSessionId = sessionId
         context.coordinator.currentGeneration = generation
-        let terminal = TerminalManager.shared.terminal(for: sessionId, workingDirectory: workingDirectory, launchClaude: launchClaude, customCommand: customCommand)
+        let coordinator = context.coordinator
+        coordinator.attachmentTask?.cancel()
+        if let terminal = TerminalManager.shared.terminals[sessionId] {
+            mount(terminal, in: container)
+            return
+        }
+        coordinator.attachmentTask = Task { [weak coordinator, weak container] in
+            let config = await ProjectTrustStore.loadTrustedConfig(from: workingDirectory) {
+                !Task.isCancelled && coordinator?.currentSessionId == sessionId && coordinator?.currentGeneration == generation
+            }
+            let sanitized = await Task.detached { TerminalManager.sanitizeConfig(config) }.value
+            guard !Task.isCancelled, let container, coordinator?.currentSessionId == sessionId,
+                  coordinator?.currentGeneration == generation else { return }
+            let terminal = TerminalManager.shared.terminal(for: sessionId, workingDirectory: workingDirectory,
+                launchClaude: launchClaude, customCommand: customCommand, config: sanitized)
+            mount(terminal, in: container)
+        }
+    }
 
+    private func mount(_ terminal: LocalProcessTerminalView, in container: NSView) {
         // Remove from previous superview if it was in a different container
         terminal.removeFromSuperview()
 
@@ -68,10 +129,20 @@ struct TerminalSessionView: NSViewRepresentable {
         terminal.autoresizingMask = []
         container.addSubview(terminal)
         container.needsLayout = true
+        // A terminal reattached from another container (tab switch, split
+        // rebuild) carries its old layer scale; layout() re-stamps it.
+        container.layoutSubtreeIfNeeded()
 
         // Give terminal keyboard focus
         DispatchQueue.main.async {
             terminal.window?.makeFirstResponder(terminal)
+            // SwiftTerm builds the MTKView from the view's live geometry, so
+            // this has to wait until the terminal is actually in a window and
+            // laid out — hence the async hop rather than a call in
+            // TerminalManager.terminal(for:).
+            if terminal.window != nil {
+                TerminalManager.shared.applyGPURenderer(to: terminal)
+            }
         }
     }
 }

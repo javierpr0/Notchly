@@ -1,14 +1,8 @@
 import SwiftUI
 import AppKit
 
-/// A request to preview a file inline in the panel (⌘-click on a path).
-struct FilePreviewRequest: Equatable {
-    let url: URL
-    let line: Int?
-}
-
 /// Read-only inline file viewer shown as an overlay inside the panel.
-/// Text renders in an NSTextView — the find bar works there, and
+/// Text renders in an NSTextView: the find bar works there, and
 /// TerminalPanel's focus-restore whitelist already covers NSTextView, so it
 /// keeps keyboard focus inside the non-activating panel. Images render
 /// natively; binaries and huge files open in the default external app instead.
@@ -21,13 +15,15 @@ struct FilePreviewView: View {
         case image(NSImage)
     }
 
-    @State private var content: Content?
+    @State private var loadedContent: (requestID: UUID, value: Content)?
     @State private var escMonitor: Any?
 
-    private nonisolated static let maxPreviewBytes = 5 * 1024 * 1024
-    private nonisolated static let imageExtensions: Set<String> = [
-        "png", "jpg", "jpeg", "gif", "heic", "webp", "tiff", "bmp", "icns"
-    ]
+    @State private var loadGate = PreviewLoadGate()
+
+    private var content: Content? {
+        guard loadedContent?.requestID == request.id else { return nil }
+        return loadedContent?.value
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -56,11 +52,12 @@ struct FilePreviewView: View {
         .onAppear {
             escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard event.keyCode == 53 else { return event } // Esc
-                onDismiss()
+                dismiss()
                 return nil
             }
         }
         .onDisappear {
+            loadGate.invalidate()
             if let escMonitor { NSEvent.removeMonitor(escMonitor) }
             escMonitor = nil
         }
@@ -99,7 +96,8 @@ struct FilePreviewView: View {
             }
             .buttonStyle(.plain)
             .help(L10n.shared.openInDefaultApp)
-            Button(action: onDismiss) {
+            .disabled(content == nil)
+            Button(action: dismiss) {
                 NotchyIcon(kind: .close)
             }
             .buttonStyle(.plain)
@@ -110,26 +108,34 @@ struct FilePreviewView: View {
         .foregroundStyle(.white)
     }
 
-    private func load() async {
-        let url = request.url
-        let result: Content? = await Task.detached(priority: .userInitiated) { () -> Content? in
-            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-            guard size <= Self.maxPreviewBytes else { return nil }
-            if Self.imageExtensions.contains(url.pathExtension.lowercased()) {
-                guard let image = NSImage(contentsOf: url) else { return nil }
-                return .image(image)
-            }
-            guard let data = try? Data(contentsOf: url),
-                  let string = String(data: data, encoding: .utf8) else { return nil }
-            return .text(string)
-        }.value
+    private func dismiss() {
+        loadGate.invalidate()
+        onDismiss()
+    }
 
-        if let result {
-            content = result
-        } else {
-            // Binary, unreadable, or too large — hand off to the default app.
-            NSWorkspace.shared.open(url)
-            onDismiss()
+    private func load() async {
+        guard !Task.isCancelled, SessionStore.shared.filePreview == request else { return }
+        loadedContent = nil
+        let token = loadGate.begin()
+        let epoch = SessionStore.shared.filePreviewEpoch
+        let requested = request
+        let result = await PreviewFileLoader.loadAsync(requested.url)
+        guard loadGate.accepts(token, cancelled: Task.isCancelled),
+              SessionStore.shared.filePreviewEpoch == epoch,
+              SessionStore.shared.filePreview == requested else { return }
+
+        switch result {
+        case .success(.text(let text)):
+            loadedContent = (requested.id, .text(text))
+        case .success(.image(let image)):
+            loadedContent = (requested.id, .image(NSImage(cgImage: image, size: .zero)))
+        case .success(.external):
+            NSWorkspace.shared.open(requested.url)
+            dismiss()
+        case .success(.unavailable):
+            dismiss()
+        case .failure:
+            break
         }
     }
 }
@@ -139,6 +145,17 @@ struct FilePreviewView: View {
 private struct TextFileView: NSViewRepresentable {
     let text: String
     let highlightLine: Int?
+
+    final class Coordinator {
+        var scrollGate = PreviewLoadGate()
+        var highlightLine: Int?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
+        coordinator.scrollGate.invalidate()
+    }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSTextView.scrollableTextView()
@@ -168,12 +185,16 @@ private struct TextFileView: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? NSTextView else { return }
-        guard textView.string != text else { return }
+        guard textView.string != text || context.coordinator.highlightLine != highlightLine else { return }
+        let coordinator = context.coordinator
+        let token = coordinator.scrollGate.begin()
+        coordinator.highlightLine = highlightLine
         textView.string = text
         guard let line = highlightLine else { return }
         let range = Self.range(ofLine: line, in: text)
         // Defer until after layout so the scroll target exists.
         DispatchQueue.main.async {
+            guard coordinator.scrollGate.accepts(token, cancelled: false), textView.window != nil else { return }
             textView.scrollRangeToVisible(range)
             textView.showFindIndicator(for: range)
         }

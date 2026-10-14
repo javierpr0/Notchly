@@ -1,6 +1,6 @@
 import Foundation
 
-enum TerminalStatus: Equatable {
+nonisolated enum TerminalStatus: Equatable, Sendable {
     /// Default — no special activity detected
     case idle
     /// Claude is working (status line matches token counter pattern)
@@ -16,7 +16,81 @@ enum TerminalStatus: Equatable {
     case sleeping
 }
 
-struct TerminalSession: Identifiable {
+/// A prompt scheduled for delivery to an interactive agent CLI.
+/// Kept free of AppKit so queue rules can be tested without an app host.
+nonisolated struct QueuedAgentTask: Identifiable, Codable, Equatable, Sendable {
+    enum State: String, Codable, Equatable {
+        case queued
+        case running
+        case completed
+        case cancelled
+    }
+
+    let id: UUID
+    var prompt: String
+    var state: State
+    var paneId: UUID?
+    var agentInstanceId: UUID?
+
+    init(id: UUID = UUID(), prompt: String, state: State = .queued, paneId: UUID? = nil) {
+        self.id = id
+        self.prompt = prompt
+        self.state = state
+        self.paneId = paneId
+    }
+}
+
+/// Pure state transitions for a per-session agent prompt queue.
+nonisolated struct AgentTaskQueue: Codable, Equatable, Sendable {
+    private(set) var tasks: [QueuedAgentTask] = []
+
+    var pendingCount: Int { tasks.filter { $0.state == .queued }.count }
+    var runningTask: QueuedAgentTask? { tasks.first { $0.state == .running } }
+
+    mutating func enqueue(_ prompt: String, forPane paneId: UUID? = nil) {
+        let trimmed = ShellSafety.sanitizePastedText(prompt).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        tasks.append(QueuedAgentTask(prompt: trimmed, paneId: paneId))
+    }
+
+    mutating func submitNext(to endpoint: AgentQueueEndpoint, send: (String) -> Bool) -> QueuedAgentTask? {
+        guard runningTask == nil,
+              endpoint.canSend,
+              let index = tasks.firstIndex(where: { $0.state == .queued }),
+              tasks[index].paneId == endpoint.paneId,
+              let packet = AgentPromptPolicy.packet(for: tasks[index].prompt),
+              send(packet) else { return nil }
+        tasks[index].state = .running
+        tasks[index].agentInstanceId = endpoint.instanceId
+        return tasks[index]
+    }
+
+    mutating func finishRunning(paneId: UUID, instanceId: UUID) -> QueuedAgentTask? {
+        guard let index = tasks.firstIndex(where: { $0.state == .running && $0.paneId == paneId && $0.agentInstanceId == instanceId }) else { return nil }
+        tasks[index].state = .completed
+        return tasks[index]
+    }
+
+    mutating func cancelRunning() -> QueuedAgentTask? {
+        guard let index = tasks.firstIndex(where: { $0.state == .running }) else { return nil }
+        tasks[index].state = .cancelled
+        return tasks[index]
+    }
+
+    mutating func cancelTasks(forPane paneId: UUID) {
+        for index in tasks.indices where tasks[index].paneId == paneId && [.queued, .running].contains(tasks[index].state) {
+            tasks[index].state = .cancelled
+        }
+    }
+
+    mutating func recoverAfterRestart() {
+        for index in tasks.indices where tasks[index].state == .running || (tasks[index].state == .queued && tasks[index].paneId == nil) {
+            tasks[index].state = .cancelled
+        }
+    }
+}
+
+nonisolated struct TerminalSession: Identifiable, Sendable {
     let id: UUID
     var projectName: String
     var projectPath: String?
@@ -32,6 +106,10 @@ struct TerminalSession: Identifiable {
     var focusedPaneId: UUID
     var paneStatuses: [UUID: TerminalStatus] = [:]
     var paneWorkingStartedAt: [UUID: Date] = [:]
+    /// Ordered prompts delivered to this session's focused agent pane.
+    var taskQueue = AgentTaskQueue()
+    /// Short terminal-derived summary retained for the notch Copy action.
+    var lastCompletedSummary: String?
 
     /// When true, the tab's terminal processes are killed to free resources.
     /// The pane tree and working directories are preserved so the tab can be
@@ -49,6 +127,13 @@ struct TerminalSession: Identifiable {
     var worktreeBranch: String?
     var worktreeRepoRoot: String?
     var isWorktree: Bool { worktreeBranch != nil && worktreeRepoRoot != nil }
+
+    var checkpointDirectory: String? { projectPath }
+
+    var worktreeHandle: WorktreeHandle? {
+        guard let path = projectPath, let branch = worktreeBranch, let root = worktreeRepoRoot else { return nil }
+        return WorktreeHandle(path: path, branch: branch, repoRoot: root)
+    }
 
     /// Aggregate status across all panes. Single pass, no intermediate array:
     /// every tab render and every notch snapshot reads this property.
@@ -116,6 +201,9 @@ struct TerminalSession: Identifiable {
         self.customCommand = persisted.customCommand
         self.worktreeBranch = persisted.worktreeBranch
         self.worktreeRepoRoot = persisted.worktreeRepoRoot
+        self.taskQueue = persisted.taskQueue ?? AgentTaskQueue()
+        self.taskQueue.recoverAfterRestart()
+        self.lastCompletedSummary = persisted.lastCompletedSummary
 
         if let root = persisted.splitRoot {
             self.splitRoot = root
@@ -131,7 +219,7 @@ struct TerminalSession: Identifiable {
 
 /// Lightweight Codable representation for UserDefaults persistence.
 /// New fields must be optional so decoding old payloads keeps working.
-struct PersistedSession: Codable {
+nonisolated struct PersistedSession: Codable, Sendable {
     let id: UUID
     let projectName: String
     let projectPath: String?
@@ -144,6 +232,29 @@ struct PersistedSession: Codable {
     let worktreeBranch: String?
     let worktreeRepoRoot: String?
     let createdAt: Date?
+    let taskQueue: AgentTaskQueue?
+    let lastCompletedSummary: String?
+
+    init(id: UUID, projectName: String, projectPath: String?, workingDirectory: String,
+         splitRoot: SplitNode?, focusedPaneId: UUID?, isSleeping: Bool?,
+         notificationsMuted: Bool?, customCommand: String?, worktreeBranch: String?,
+         worktreeRepoRoot: String?, createdAt: Date?, taskQueue: AgentTaskQueue? = nil,
+         lastCompletedSummary: String? = nil) {
+        self.id = id
+        self.projectName = projectName
+        self.projectPath = projectPath
+        self.workingDirectory = workingDirectory
+        self.splitRoot = splitRoot
+        self.focusedPaneId = focusedPaneId
+        self.isSleeping = isSleeping
+        self.notificationsMuted = notificationsMuted
+        self.customCommand = customCommand
+        self.worktreeBranch = worktreeBranch
+        self.worktreeRepoRoot = worktreeRepoRoot
+        self.createdAt = createdAt
+        self.taskQueue = taskQueue
+        self.lastCompletedSummary = lastCompletedSummary
+    }
 }
 
 extension PersistedSession {
@@ -158,7 +269,9 @@ extension PersistedSession {
             customCommand: s.customCommand,
             worktreeBranch: s.worktreeBranch,
             worktreeRepoRoot: s.worktreeRepoRoot,
-            createdAt: s.createdAt
+            createdAt: s.createdAt,
+            taskQueue: s.taskQueue,
+            lastCompletedSummary: s.lastCompletedSummary
         )
     }
 }

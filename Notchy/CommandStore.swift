@@ -2,96 +2,161 @@ import AppKit
 import Foundation
 import CryptoKit
 
-class CommandStore {
+// Mutable state is confined to the serial I/O queue.
+nonisolated final class CommandStore: @unchecked Sendable {
     static let shared = CommandStore()
-
-    private static let maxCommandsPerDirectory = 500
     private static let maxCachedDirectories = 32
-    /// Command files untouched for this long get pruned at launch.
-    private static let staleFileAge: TimeInterval = 90 * 24 * 3600
-
-    private let baseDir: URL = {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        return home.appendingPathComponent(".notchly/commands")
-    }()
-
+    private static let maxCachedBytes = 8 * 1024 * 1024
+    private let fileReader: (URL) throws -> Data
+    private let baseDir: URL
+    private let historyURL: URL
+    private let runID = UUID().uuidString
     private let queue = DispatchQueue(label: "com.notchly.CommandStore")
-    private var cache: [String: [StoredCommand]] = [:]
-    private var cacheAccessOrder: [String] = [] // LRU: most-recently used at end
-    // Per-directory seeding state (all mutated only on `queue`). The previous
-    // single `historyImported` Bool meant only the FIRST directory opened in
-    // the process ever got the default commands + zsh history seeded — every
-    // other directory silently had an empty autocomplete store AND took a
-    // synchronous cache-miss disk read on the main thread. Now each directory
-    // is seeded once; the user's zsh history is read from disk at most once
-    // and cached.
-    private var seededDirectories: Set<String> = []
-    private var zshHistory: [String]?
-    private var zshLoadStarted = false
-    private var pendingSeedDirs: [String] = []
+    private var storageReady = false
+    private var cache: [String: CommandFile] = [:]
+    private var cacheAccessOrder: [String] = []
+    private var pendingSaves: [String: CommandFile] = [:]
+    private var saveTimer: DispatchSourceTimer?
+    private var zshHistory: [StoredCommand]?
     private var terminateObserver: NSObjectProtocol?
 
-    private init() {
-        try? FileManager.default.createDirectory(
-            at: baseDir,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700]
-        )
-        // Force-tighten perms in case directory already existed.
-        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: baseDir.path)
-
-        // Belt-and-braces: even though every recordCommand persists
-        // synchronously on its serial queue (so commands survive a normal
-        // quit), make sure any in-flight async writes complete on app exit.
-        // Block-based observers don't require NSObject inheritance — the
-        // selector-based form silently failed at runtime when this class
-        // was a plain Swift class. Deliberately NOT observing resign-active:
-        // that fires on every cmd-tab and flushSync would block the main
-        // thread each time; the 1s debounce plus this terminate flush cover
-        // durability with no per-deactivation cost.
-        let nc = NotificationCenter.default
-        terminateObserver = nc.addObserver(
-            forName: NSApplication.willTerminateNotification,
-            object: nil, queue: nil
-        ) { [weak self] _ in self?.flushSync() }
-
-        // Housekeeping: every directory ever visited leaves a seeded command
-        // file behind. Prune the ones untouched for months, off the hot path.
-        queue.async { [weak self] in
-            guard let self else { return }
-            StaleFilePruner.prune(
-                in: self.baseDir,
-                olderThan: Date().addingTimeInterval(-Self.staleFileAge)
-            )
+    init(baseDir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".notchly/commands"),
+         historyURL: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".zsh_history"),
+         fileReader: @escaping (URL) throws -> Data = { try BoundedFileIO.read(at: $0, maxBytes: CommandRetention.maxFileBytes, privateFile: true) }) {
+        self.baseDir = baseDir
+        self.historyURL = historyURL
+        self.fileReader = fileReader
+        queue.async { [self] in
+            storageReady = (try? BoundedFileIO.prepareDirectory(baseDir)) != nil
+            guard storageReady else { return }
+            StaleFilePruner.prune(in: baseDir, olderThan: Date().addingTimeInterval(-90 * 24 * 3600))
         }
+        terminateObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: nil
+        ) { [weak self] _ in self?.flushSync() }
     }
 
     deinit {
+        saveTimer?.cancel()
         if let token = terminateObserver { NotificationCenter.default.removeObserver(token) }
     }
 
-    /// Drain any in-flight async work so all queued writes finish before we
-    /// return. Safe to call from any thread.
-    func flushSync() {
-        queue.sync { drainPendingSaves() }
+    func flushSync() { queue.sync { drainPendingSaves() } }
+
+    func commands(for directory: String) async -> [StoredCommand] {
+        return await withCheckedContinuation { continuation in
+            queue.async {
+                let directory = URL(fileURLWithPath: directory).standardizedFileURL.path
+                continuation.resume(returning: self.file(for: directory).commands)
+            }
+        }
     }
 
-    // MARK: - Debounced persistence (call only from within queue)
+    func prefetch(_ directory: String) {
+        queue.async { [weak self] in
+            let directory = URL(fileURLWithPath: directory).standardizedFileURL.path
+            _ = self?.file(for: directory)
+        }
+    }
 
-    /// Directories with unsaved changes and the exact snapshot to persist.
-    /// Holding the data (not just the dirty flag) protects against the LRU
-    /// cache evicting a directory before its debounced save lands.
-    private var pendingSaves: [String: [StoredCommand]] = [:]
-    private var saveTimer: DispatchSourceTimer?
+    func recordCommand(_ command: String, in directory: String) {
+        guard CommandRetention.accepts(command) else { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            let directory = URL(fileURLWithPath: directory).standardizedFileURL.path
+            var file = self.file(for: directory)
+            if let index = file.commands.firstIndex(where: { $0.text == command }) {
+                if file.commands[index].count < Int.max { file.commands[index].count += 1 }
+                file.commands[index].lastUsed = Date()
+            } else {
+                file.commands.append(StoredCommand(text: command, count: 1, lastUsed: Date()))
+            }
+            file.commands = CommandRetention.trim(file.commands)
+            self.updateCache(directory: directory, file: file)
+            self.scheduleSave(file, for: directory)
+        }
+    }
 
-    /// Coalesces the full-file JSON rewrite that used to run on every Enter.
-    /// Safe against quits: the willTerminate observer calls flushSync(),
-    /// which drains pending saves synchronously.
-    private func scheduleSave(_ commands: [StoredCommand], for directory: String) {
-        pendingSaves[directory] = commands
+    func deleteCommand(_ command: String, in directory: String) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let directory = URL(fileURLWithPath: directory).standardizedFileURL.path
+            var file = self.file(for: directory)
+            file.commands.removeAll { $0.text == command }
+            self.updateCache(directory: directory, file: file)
+            self.scheduleSave(file, for: directory)
+        }
+    }
+
+    func importHistoryIfNeeded(for directory: String) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let directory = URL(fileURLWithPath: directory).standardizedFileURL.path
+            var file = self.file(for: directory)
+            guard file.seededRunID != self.runID else { return }
+            if self.zshHistory == nil {
+                let data = (try? BoundedFileIO.read(at: self.historyURL, maxBytes: CommandRetention.maxHistoryBytes,
+                                                   tail: true, discardLeadingLine: true)) ?? Data()
+                self.zshHistory = CommandRetention.history(data)
+            }
+            var seen = Set(file.commands.map(\.text))
+            let wasEmpty = file.commands.isEmpty
+            for command in self.zshHistory ?? [] where seen.insert(command.text).inserted {
+                file.commands.append(command)
+            }
+            if wasEmpty {
+                for text in Self.defaultCommands where seen.insert(text).inserted {
+                    file.commands.append(StoredCommand(text: text, count: 1, lastUsed: .distantPast))
+                }
+            }
+            file.commands = CommandRetention.trim(file.commands)
+            file.seededRunID = self.runID
+            self.updateCache(directory: directory, file: file)
+            self.scheduleSave(file, for: directory)
+        }
+    }
+
+    private func file(for directory: String) -> CommandFile {
+        guard storageReady else { return CommandFile(commands: []) }
+        if let cached = cache[directory] { touchCache(directory); return cached }
+        if let pending = pendingSaves[directory] { updateCache(directory: directory, file: pending); return pending }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let loaded = (try? fileReader(filePath(for: directory)))
+            .flatMap { try? decoder.decode(CommandFile.self, from: $0) }
+        var file = loaded ?? CommandFile(commands: [])
+        file.commands = CommandRetention.limit(file.commands)
+        updateCache(directory: directory, file: file)
+        if let loaded, loaded.commands != file.commands { scheduleSave(file, for: directory) }
+        return file
+    }
+
+    private func updateCache(directory: String, file: CommandFile) {
+        cache[directory] = file
+        touchCache(directory)
+        while cacheAccessOrder.count > Self.maxCachedDirectories || cache.values.reduce(0, { $0 + weight($1) }) > Self.maxCachedBytes {
+            cache.removeValue(forKey: cacheAccessOrder.removeFirst())
+        }
+    }
+
+    private func touchCache(_ directory: String) {
+        cacheAccessOrder.removeAll { $0 == directory }
+        cacheAccessOrder.append(directory)
+    }
+
+    private func scheduleSave(_ file: CommandFile, for directory: String) {
+        if pendingSaves[directory] == nil, pendingSaves.count >= Self.maxCachedDirectories,
+           let oldest = pendingSaves.keys.sorted().first, let snapshot = pendingSaves.removeValue(forKey: oldest) {
+            save(snapshot, for: oldest)
+        }
+        pendingSaves[directory] = file
+        while pendingSaves.values.reduce(0, { $0 + weight($1) }) > Self.maxCachedBytes,
+              let oldest = pendingSaves.keys.sorted().first, let snapshot = pendingSaves.removeValue(forKey: oldest) {
+            save(snapshot, for: oldest)
+        }
         guard saveTimer == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 1.0)
+        timer.schedule(deadline: .now() + 1)
         timer.setEventHandler { [weak self] in self?.drainPendingSaves() }
         timer.resume()
         saveTimer = timer
@@ -100,194 +165,34 @@ class CommandStore {
     private func drainPendingSaves() {
         saveTimer?.cancel()
         saveTimer = nil
-        for (directory, commands) in pendingSaves {
-            saveCommands(commands, for: directory)
-        }
+        for (directory, file) in pendingSaves { save(file, for: directory) }
         pendingSaves.removeAll()
     }
 
-    // MARK: - Public API
-
-    func commands(for directory: String) -> [StoredCommand] {
-        queue.sync { _commands(for: directory) }
-    }
-
-    /// Warms the LRU cache for a directory off the main thread. The
-    /// synchronous `commands(for:)` stays as the fallback, but after a
-    /// prefetch it only ever hits loaded memory — visiting a 33rd directory
-    /// (beyond maxCachedDirectories) no longer blocks a keystroke on disk.
-    func prefetch(_ directory: String) {
-        queue.async { [weak self] in
-            guard let self else { return }
-            _ = self._commands(for: directory)
-        }
-    }
-
-    func recordCommand(_ command: String, in directory: String) {
-        queue.async { [weak self] in
-            guard let self else { return }
-            var cmds = self._commands(for: directory)
-            if let idx = cmds.firstIndex(where: { $0.text == command }) {
-                cmds[idx].count += 1
-                cmds[idx].lastUsed = Date()
-            } else {
-                cmds.append(StoredCommand(text: command, count: 1, lastUsed: Date()))
-            }
-            // Cap at maxCommandsPerDirectory by trimming the oldest least-used
-            // entries first (lowest count, then oldest lastUsed).
-            if cmds.count > Self.maxCommandsPerDirectory {
-                cmds.sort { lhs, rhs in
-                    if lhs.count != rhs.count { return lhs.count > rhs.count }
-                    return lhs.lastUsed > rhs.lastUsed
-                }
-                cmds = Array(cmds.prefix(Self.maxCommandsPerDirectory))
-            }
-            self.updateCache(directory: directory, commands: cmds)
-            self.scheduleSave(cmds, for: directory)
-        }
-    }
-
-    func deleteCommand(_ command: String, in directory: String) {
-        queue.async { [weak self] in
-            guard let self else { return }
-            var cmds = self._commands(for: directory)
-            cmds.removeAll { $0.text == command }
-            self.updateCache(directory: directory, commands: cmds)
-            self.scheduleSave(cmds, for: directory)
-        }
-    }
-
-    func importHistoryIfNeeded(for directory: String) {
-        queue.async { [weak self] in
-            guard let self, !self.seededDirectories.contains(directory) else { return }
-            self.seededDirectories.insert(directory)
-
-            // zsh history already loaded → seed this directory immediately.
-            if let history = self.zshHistory {
-                self.seedDirectory(directory, zshHistory: history)
-                return
-            }
-
-            // Otherwise queue this directory and kick off the (one-time) zsh
-            // read. Concurrent directories opened before the read finishes all
-            // wait in `pendingSeedDirs` and get seeded together.
-            self.pendingSeedDirs.append(directory)
-            guard !self.zshLoadStarted else { return }
-            self.zshLoadStarted = true
-
-            DispatchQueue.global(qos: .utility).async { [weak self] in
-                guard let self else { return }
-                let history = self.readZshHistory()
-                self.queue.async { [weak self] in
-                    guard let self else { return }
-                    self.zshHistory = history
-                    let pending = self.pendingSeedDirs
-                    self.pendingSeedDirs = []
-                    for dir in pending {
-                        self.seedDirectory(dir, zshHistory: history)
-                    }
-                }
-            }
-        }
-    }
-
-    /// Seeds a directory's command store with the built-in defaults (only when
-    /// it has no saved commands yet) plus the user's zsh history. Must run on
-    /// `queue`; reads a FRESH snapshot so commands recorded meanwhile survive.
-    private func seedDirectory(_ directory: String, zshHistory: [String]) {
-        var cmds = _commands(for: directory)
-        var seen = Set(cmds.map(\.text))
-
-        if cmds.isEmpty {
-            for cmd in Self.defaultCommands where !seen.contains(cmd) {
-                cmds.append(StoredCommand(text: cmd, count: 1, lastUsed: Date.distantPast))
-                seen.insert(cmd)
-            }
-        }
-
-        for cmd in zshHistory where !seen.contains(cmd) {
-            cmds.append(StoredCommand(text: cmd, count: 1, lastUsed: Date.distantPast))
-            seen.insert(cmd)
-        }
-
-        updateCache(directory: directory, commands: cmds)
-        saveCommands(cmds, for: directory)
-    }
-
-    // MARK: - Private (call only from within queue)
-
-    private func _commands(for directory: String) -> [StoredCommand] {
-        if let cached = cache[directory] {
-            touchCache(directory)
-            return cached
-        }
-        // A pending debounced save is fresher than the file on disk.
-        if let pending = pendingSaves[directory] {
-            updateCache(directory: directory, commands: pending)
-            return pending
-        }
-        let loaded = loadCommands(for: directory)
-        updateCache(directory: directory, commands: loaded)
-        return loaded
-    }
-
-    private func updateCache(directory: String, commands: [StoredCommand]) {
-        cache[directory] = commands
-        touchCache(directory)
-        if cacheAccessOrder.count > Self.maxCachedDirectories,
-           let evicting = cacheAccessOrder.first {
-            cacheAccessOrder.removeFirst()
-            cache.removeValue(forKey: evicting)
-        }
-    }
-
-    private func touchCache(_ directory: String) {
-        if let idx = cacheAccessOrder.firstIndex(of: directory) {
-            cacheAccessOrder.remove(at: idx)
-        }
-        cacheAccessOrder.append(directory)
-    }
-
-    // MARK: - Private
-
-    private func filePath(for directory: String) -> URL {
-        // Canonicalize the directory so equivalent paths (trailing slashes,
-        // relative components, symlinks) hash to the same file, and so a
-        // crafted directory cannot escape the storage folder. The hash itself
-        // is opaque, so the worst a malicious path could do is collide with
-        // another canonical path's bucket — canonicalization removes that risk.
-        let canonical = URL(fileURLWithPath: directory).standardizedFileURL.path
-        let digest = SHA256.hash(data: Data(canonical.utf8))
-        let hash = digest.map { String(format: "%02x", $0) }.joined()
-        return baseDir.appendingPathComponent("\(hash).json")
-    }
-
-    private func loadCommands(for directory: String) -> [StoredCommand] {
-        let path = filePath(for: directory)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        guard let data = try? Data(contentsOf: path),
-              let file = try? decoder.decode(CommandFile.self, from: data) else {
-            return []
-        }
-        return file.commands
-    }
-
-    private func saveCommands(_ commands: [StoredCommand], for directory: String) {
-        let path = filePath(for: directory)
-        let file = CommandFile(commands: commands)
+    private func save(_ file: CommandFile, for directory: String) {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(file) else { return }
-        do {
-            try data.write(to: path, options: .atomic)
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path.path)
-        } catch {
-            // Disk full / perm denied — ignore so we don't crash a UI flow.
-        }
+        var bounded = file
+        bounded.commands = CommandRetention.trim(file.commands)
+        guard let data = try? encoder.encode(bounded), data.count <= CommandRetention.maxFileBytes else { return }
+        try? BoundedFileIO.writePrivate(data, to: filePath(for: directory))
     }
 
-    // MARK: - Default Commands
+    private func filePath(for directory: String) -> URL {
+        let canonical = URL(fileURLWithPath: directory).standardizedFileURL.path
+        let digest = SHA256.hash(data: Data(canonical.utf8))
+        return baseDir.appendingPathComponent(digest.map { String(format: "%02x", $0) }.joined() + ".json")
+    }
+
+    private func weight(_ file: CommandFile) -> Int {
+        file.commands.reduce(0) { $0 + $1.text.utf8.count + 64 }
+    }
+
+    func cacheCounts() async -> (directories: Int, pending: Int, bytes: Int) {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: (self.cache.count, self.pendingSaves.count, self.cache.values.reduce(0, { $0 + self.weight($1) }))) }
+        }
+    }
 
     private static let defaultCommands: [String] = [
         // Git
@@ -999,37 +904,4 @@ class CommandStore {
         "gh run watch",
     ]
 
-    private func readZshHistory() -> [String] {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let historyPath = home.appendingPathComponent(".zsh_history")
-        guard let content = try? String(contentsOf: historyPath, encoding: .utf8) else { return [] }
-
-        var commands: [String] = []
-        let seen = NSMutableSet()
-
-        for line in content.components(separatedBy: "\n").reversed() {
-            guard !line.isEmpty else { continue }
-            // zsh history format: ": timestamp:0;command" or just "command"
-            let cmd: String
-            if line.hasPrefix(": "), let semicolonIdx = line.firstIndex(of: ";") {
-                cmd = String(line[line.index(after: semicolonIdx)...])
-            } else {
-                cmd = line
-            }
-
-            let trimmed = cmd.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty, trimmed.count >= 2 else { continue }
-            // Skip single-word trivial commands
-            guard !["ls", "cd", "pwd", "clear", "exit"].contains(trimmed) else { continue }
-
-            if !seen.contains(trimmed) {
-                seen.add(trimmed)
-                commands.append(trimmed)
-            }
-
-            if commands.count >= 500 { break }
-        }
-
-        return commands
-    }
 }

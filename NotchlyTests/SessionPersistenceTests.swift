@@ -43,7 +43,7 @@ final class SessionPersistenceTests: XCTestCase {
         let activeId = original[1].id
 
         try SessionPersistence.save(original, activeSessionId: activeId, to: fileURL)
-        let loaded = SessionPersistence.load(from: fileURL)
+        let loaded = try SessionPersistence.load(from: fileURL)
 
         XCTAssertEqual(loaded?.sessions.count, 2)
         XCTAssertEqual(loaded?.sessions.map(\.id), original.map(\.id))
@@ -58,7 +58,7 @@ final class SessionPersistenceTests: XCTestCase {
         let original = sampleSessions()
         try SessionPersistence.save(original, activeSessionId: UUID(), to: fileURL)
 
-        let loaded = SessionPersistence.load(from: fileURL)
+        let loaded = try SessionPersistence.load(from: fileURL)
         XCTAssertEqual(loaded?.activeSessionId, original[0].id)
     }
 
@@ -71,7 +71,7 @@ final class SessionPersistenceTests: XCTestCase {
         )]
         try SessionPersistence.save(single, activeSessionId: single[0].id, to: fileURL)
 
-        let loaded = SessionPersistence.load(from: fileURL)
+        let loaded = try SessionPersistence.load(from: fileURL)
         XCTAssertEqual(loaded?.sessions.count, 1)
         XCTAssertEqual(loaded?.sessions.first?.projectName, "only")
     }
@@ -84,7 +84,7 @@ final class SessionPersistenceTests: XCTestCase {
         let corrupt = Data("this is not json".utf8)
         try corrupt.write(to: fileURL)
 
-        XCTAssertNil(SessionPersistence.load(from: fileURL))
+        XCTAssertNil(try SessionPersistence.load(from: fileURL))
 
         let siblings = try FileManager.default.contentsOfDirectory(atPath: workDir.path)
             .filter { $0.hasPrefix("sessions.corrupt-") }
@@ -95,6 +95,69 @@ final class SessionPersistenceTests: XCTestCase {
     }
 
     // MARK: - Legacy UserDefaults migration
+
+    func testStoreAndRewritesRemainPrivate() throws {
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: workDir.path)
+        try SessionPersistence.save(sampleSessions(), activeSessionId: nil, to: fileURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: fileURL.path)
+        try SessionPersistence.save(sampleSessions(), activeSessionId: nil, to: fileURL)
+        let directory = try FileManager.default.attributesOfItem(atPath: workDir.path)
+        let file = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+        XCTAssertEqual((directory[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+        XCTAssertEqual((file[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+    }
+
+    func testLoadingTightensExistingStoreAndBackups() throws {
+        try SessionPersistence.save(sampleSessions(), activeSessionId: nil, to: fileURL)
+        let backup = workDir.appendingPathComponent("sessions.corrupt-old.json")
+        try Data("fixture".utf8).write(to: backup)
+        for file in [fileURL!, backup] {
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: workDir.path)
+        _ = try SessionPersistence.load(from: fileURL)
+        for file in [fileURL!, backup] {
+            let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+            XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        }
+        let attributes = try FileManager.default.attributesOfItem(atPath: workDir.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+    }
+
+    func testCorruptBackupsArePrivateAndDoNotCollide() throws {
+        try Data("not JSON".utf8).write(to: fileURL)
+        _ = try SessionPersistence.load(from: fileURL)
+        _ = try SessionPersistence.load(from: fileURL)
+        let backups = try FileManager.default.contentsOfDirectory(at: workDir, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("sessions.corrupt-") }
+        XCTAssertEqual(backups.count, 2)
+        for backup in backups {
+            let attributes = try FileManager.default.attributesOfItem(atPath: backup.path)
+            XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+            XCTAssertEqual(try Data(contentsOf: backup), Data("not JSON".utf8))
+        }
+    }
+
+    func testFutureVersionCannotBeLoadedOrOverwrittenEvenWithChangedSchema() throws {
+        let future = Data(#"{"version":999,"sessions":{"future":"schema"}}"#.utf8)
+        try future.write(to: fileURL)
+        XCTAssertThrowsError(try SessionPersistence.load(from: fileURL))
+        XCTAssertThrowsError(try SessionPersistence.save(sampleSessions(), activeSessionId: nil, to: fileURL))
+        XCTAssertEqual(try Data(contentsOf: fileURL), future)
+    }
+
+    func testSymlinkStoreDoesNotReadOrModifyItsTarget() throws {
+        let target = workDir.appendingPathComponent("unrelated.json")
+        let bytes = Data("private fixture".utf8)
+        try bytes.write(to: target)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: target.path)
+        try FileManager.default.createSymbolicLink(at: fileURL, withDestinationURL: target)
+        XCTAssertThrowsError(try SessionPersistence.load(from: fileURL))
+        XCTAssertThrowsError(try SessionPersistence.save(sampleSessions(), activeSessionId: nil, to: fileURL))
+        XCTAssertEqual(try Data(contentsOf: target), bytes)
+        let attributes = try FileManager.default.attributesOfItem(atPath: target.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o644)
+    }
 
     func testLegacyStoreReadsOldDefaultsKeys() throws {
         let suiteName = "legacy-test-\(UUID().uuidString)"

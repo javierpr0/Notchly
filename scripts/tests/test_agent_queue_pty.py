@@ -1,0 +1,118 @@
+"""Exercise the production process gate against real macOS PTYs."""
+import base64
+import os
+from pathlib import Path
+import select
+import signal
+import subprocess
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class AgentQueuePTYTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.TemporaryDirectory(prefix="notchly-agent-pty-")
+        root = Path(cls.folder.name)
+        main = root / "main.swift"
+        main.write_text('''import Foundation
+import Darwin
+if CommandLine.arguments[1] == "packet" {
+    let prompt = String(data: Data(base64Encoded: CommandLine.arguments[2])!, encoding: .utf8)!
+    print(Data(AgentPromptPolicy.packet(for: prompt)!.utf8).base64EncodedString())
+} else {
+    let pid = Int32(CommandLine.arguments[1])!
+    let fd = Int32(CommandLine.arguments[2])!
+    print(AgentProcessProbe.verified(pid: pid, descriptor: fd, executables: [CommandLine.arguments[3]]))
+}
+''')
+        cls.probe = root / "probe"
+        subprocess.run(["swiftc", str(ROOT / "Notchy/AgentQueuePolicy.swift"),
+                        str(ROOT / "Notchy/ShellSafety.swift"), str(ROOT / "Notchy/ProcessRunner.swift"),
+                        str(main), "-o", str(cls.probe)], check=True, capture_output=True, timeout=60)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.folder.cleanup()
+
+    def spawn(self, executable):
+        pid, fd = os.forkpty()
+        if pid == 0:
+            os.execve(executable, [executable], {"PATH": "/usr/bin:/bin", "PS1": "❯ ", "TERM": "xterm-256color"})
+        self.addCleanup(self.stop, pid, fd)
+        return pid, fd
+
+    @staticmethod
+    def stop(pid, fd):
+        os.close(fd)
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            os.waitpid(pid, 0)
+        except ChildProcessError:
+            pass
+
+    def verified(self, pid, fd, expected):
+        result = subprocess.check_output([str(self.probe), str(pid), str(fd), expected],
+                                         pass_fds=(fd,), text=True, timeout=3)
+        return result.strip() == "true"
+
+    def native(self):
+        pid, fd = self.spawn("/bin/cat")
+        deadline = time.monotonic() + 2
+        while not self.verified(pid, fd, "/bin/cat"):
+            if time.monotonic() >= deadline:
+                self.fail("native foreground process was not verified")
+            time.sleep(0.02)
+        return pid, fd
+
+    def test_shell_is_rejected_even_if_expected_path_and_prompt_are_spoofed(self):
+        pid, fd = self.spawn("/bin/sh")
+        select.select([fd], [], [], 2)
+        self.assertFalse(self.verified(pid, fd, "/bin/sh"))
+        self.assertFalse(self.verified(pid, fd, "/bin/cat"))
+
+    def test_native_process_receives_literal_framed_prompt_without_shell_expansion(self):
+        pid, fd = self.native()
+        marker = Path(self.folder.name) / "command-must-not-execute"
+        prompt = f"$(touch {marker})\nprintf multiline\nnext\tline\x1b[201~\r"
+        packet = base64.b64decode(subprocess.check_output([
+            str(self.probe), "packet", base64.b64encode(prompt.encode()).decode()], timeout=3))
+        os.write(fd, packet)
+        output = b""
+        deadline = time.monotonic() + 2
+        while b"touch" not in output and time.monotonic() < deadline:
+            if select.select([fd], [], [], 0.1)[0]:
+                output += os.read(fd, 8192)
+        self.assertIn(b"touch", output)
+        self.assertFalse(marker.exists())
+        self.assertEqual(packet.count(b"\x1b[200~"), 1)
+        self.assertEqual(packet.count(b"\x1b[201~"), 1)
+        self.assertEqual(packet.count(b"\r"), 1)
+        self.assertTrue(self.verified(pid, fd, "/bin/cat"))
+
+    def test_agent_exit_cannot_leave_a_shell_for_a_late_prompt(self):
+        pid, fd = self.native()
+        os.kill(pid, signal.SIGTERM)
+        os.waitpid(pid, 0)
+        self.assertFalse(self.verified(pid, fd, "/bin/cat"))
+        marker = Path(self.folder.name) / "late-prompt-must-not-execute"
+        try:
+            os.write(fd, f"touch {marker}\r".encode())
+        except OSError:
+            pass
+        self.assertFalse(marker.exists())
+
+    def test_wrong_process_identity_cannot_use_a_native_pty(self):
+        pid, fd = self.native()
+        self.assertFalse(self.verified(pid, fd, "/usr/bin/true"))
+        self.assertFalse(self.verified(os.getpid(), fd, "/bin/cat"))
+
+
+if __name__ == "__main__":
+    unittest.main()

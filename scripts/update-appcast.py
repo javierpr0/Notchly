@@ -5,7 +5,11 @@ import argparse
 import os
 import re
 import sys
-from xml.sax.saxutils import escape
+import xml.etree.ElementTree as ET
+
+SPARKLE = "http://www.andymatuschak.org/xml-namespaces/sparkle"
+ET.register_namespace("sparkle", SPARKLE)
+ET.register_namespace("dc", "http://purl.org/dc/elements/1.1/")
 
 APPCAST_PATH = os.path.join(os.path.dirname(__file__), "..", "appcast.xml")
 
@@ -58,31 +62,41 @@ def main():
     else:
         content = EMPTY_APPCAST
 
-    new_item = f"""        <item>
-            <title>Version {escape(args.version)}</title>
-            <sparkle:version>{escape(args.version)}</sparkle:version>
-            <sparkle:shortVersionString>{escape(args.version)}</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>{escape(args.min_macos)}</sparkle:minimumSystemVersion>
-            <sparkle:releaseNotesLink>{escape(args.release_notes_url)}</sparkle:releaseNotesLink>
-            <pubDate>{escape(args.pub_date)}</pubDate>
-            <enclosure url="{escape(args.url)}" sparkle:edSignature="{escape(ed_signature)}" length="{escape(length)}" type="application/octet-stream"/>
-        </item>"""
+    if re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", content, flags=re.IGNORECASE):
+        raise ValueError("DTD and entity declarations are not allowed in appcast.xml")
+    parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+    root = ET.fromstring(content, parser=parser)
+    channel = root.find("channel")
+    if channel is None:
+        raise ValueError("appcast.xml has no channel")
 
-    # Remove any existing item with the same version to keep appcast idempotent
-    version_pattern = re.compile(
-        r"\s*<item>.*?<sparkle:version>\s*" + re.escape(args.version) + r"\s*</sparkle:version>.*?</item>",
-        re.DOTALL,
-    )
-    content = version_pattern.sub("", content)
+    new_item = ET.Element("item")
+    for tag, value in [
+        ("title", f"Version {args.version}"),
+        (f"{{{SPARKLE}}}version", args.version),
+        (f"{{{SPARKLE}}}shortVersionString", args.version),
+        (f"{{{SPARKLE}}}minimumSystemVersion", args.min_macos),
+        (f"{{{SPARKLE}}}releaseNotesLink", args.release_notes_url),
+        ("pubDate", args.pub_date),
+    ]:
+        ET.SubElement(new_item, tag).text = value
+    ET.SubElement(new_item, "enclosure", {
+        "url": args.url, f"{{{SPARKLE}}}edSignature": ed_signature,
+        "length": length, "type": "application/octet-stream",
+    })
 
-    # Insert new item right after <channel> opening tag's metadata block (before first existing <item> or before </channel>)
-    if "<item>" in content:
-        content = content.replace("<item>", new_item.lstrip() + "\n        <item>", 1)
+    items = list(channel)
+    matches = [item for item in items if item.tag == "item"
+               and (item.findtext(f"{{{SPARKLE}}}version") or "").strip() == args.version]
+    if matches:
+        insertion_index = items.index(matches[0])
+        for item in matches:
+            channel.remove(item)
     else:
-        content = content.replace("</channel>", new_item + "\n    </channel>", 1)
-
-    with open(APPCAST_PATH, "w", encoding="utf-8") as f:
-        f.write(content)
+        insertion_index = next((i for i, item in enumerate(items) if item.tag == "item"), len(items))
+    channel.insert(insertion_index, new_item)
+    ET.indent(root, space="    ")
+    ET.ElementTree(root).write(APPCAST_PATH, encoding="utf-8", xml_declaration=True)
 
     print(f"appcast.xml updated with version {args.version}")
 

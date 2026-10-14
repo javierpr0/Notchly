@@ -643,12 +643,53 @@ enum NotchDisplayState: Equatable {
 struct NotchPillContent: View {
     var isHovering: Bool = false
 
+    private var quickActions: some View {
+        let store = SessionStore.shared
+        let status = store.activeSession?.terminalStatus
+        return HStack(spacing: 9) {
+            Button { if let id = store.activeSessionId { store.approveWaitingPane(id) } } label: {
+                Image(systemName: "checkmark.circle.fill")
+            }
+            .disabled(status != .waitingForInput)
+            .help("Approve")
+
+            Button { store.cancelActiveTask() } label: {
+                Image(systemName: "xmark.circle.fill")
+            }
+            .disabled(status != .working && status != .waitingForInput)
+            .help("Cancel")
+
+            Button { store.copyLatestResult() } label: {
+                Image(systemName: "doc.on.doc")
+            }
+            .disabled(store.activeSession?.lastCompletedSummary == nil)
+            .help("Copy result")
+
+            Button { store.openActiveProject() } label: {
+                Image(systemName: "folder")
+            }
+            .disabled(store.activeSession == nil)
+            .help("Open project")
+
+            Button { store.createQuickSession() } label: {
+                Image(systemName: "plus.circle")
+            }
+            .help("New terminal")
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(.white.opacity(0.9))
+    }
+
     var body: some View {
         // Single pass over sessions per render; each property access would
         // otherwise re-scan the full session list.
         let (displayState, attentionCount) = NotchDisplayState.snapshot()
         ZStack {
-            HStack {
+            if isHovering {
+                quickActions
+            } else {
+                HStack {
                 if displayState == .idle {
                     Spacer()
                 }
@@ -687,10 +728,11 @@ struct NotchPillContent: View {
                     }
                 }
             }
-            .animation(.easeInOut(duration: 0.25), value: displayState)
-            .animation(.easeInOut(duration: 0.25), value: attentionCount)
-            .padding(.horizontal, 12 + (isHovering ? NotchPillView.earRadius : 0))
+            }
         }
+        .animation(.easeInOut(duration: 0.25), value: displayState)
+        .animation(.easeInOut(duration: 0.25), value: attentionCount)
+        .padding(.horizontal, 12 + (isHovering ? NotchPillView.earRadius : 0))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.clear)
         .offset(y: isHovering ? -3 : -2)

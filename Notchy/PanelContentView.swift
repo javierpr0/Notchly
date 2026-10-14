@@ -65,6 +65,8 @@ struct PanelContentView: View {
     var onToggleExpand: (() -> Void)?
     @State private var showRestoreConfirmation = false
     @State private var showClaudeMenu = false
+    @State private var showTaskQueue = false
+    @State private var queuedTaskDraft = ""
     @State private var showOpenCodeMenu = false
     @State private var claudeUseChrome = false
     @State private var claudeSkipPermissions = false
@@ -74,6 +76,7 @@ struct PanelContentView: View {
     @State private var currentFontName: String? = TerminalManager.shared.fontName
     @State private var availableMonoFonts: [String] = []
     @State private var isDropTargeted = false
+    @State private var useGPURenderer = TerminalManager.shared.useGPURenderer
     @AppStorage(AppDelegate.globalHotkeyEnabledKey) private var globalHotkeyEnabled = true
     /// Refreshed each time the settings popover opens; drives the inline
     /// Input Monitoring hint under the hotkey toggle.
@@ -84,14 +87,20 @@ struct PanelContentView: View {
     /// Opens a tab for the first dropped folder (a dropped file resolves to its
     /// enclosing directory). Ignores anything that isn't a local path.
     private func handleFolderDrop(_ urls: [URL]) -> Bool {
-        for url in urls where url.isFileURL {
-            var isDir: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { continue }
-            let dir = isDir.boolValue ? url.path : url.deletingLastPathComponent().path
-            sessionStore.createSession(forDirectory: dir)
-            return true
+        let localURLs = urls.filter(\.isFileURL)
+        guard !localURLs.isEmpty else { return false }
+        Task {
+            let directory = await Task.detached(priority: .utility) { () -> String? in
+                for url in localURLs {
+                    var isDirectory: ObjCBool = false
+                    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { continue }
+                    return isDirectory.boolValue ? url.path : url.deletingLastPathComponent().path
+                }
+                return nil
+            }.value
+            if let directory { sessionStore.createSession(forDirectory: directory) }
         }
-        return false
+        return true
     }
 
     /// Any overlay/dialog that must keep the panel from auto-hiding on
@@ -99,7 +108,7 @@ struct PanelContentView: View {
     private static let dialogOwner = "panelContent"
 
     private var anyDialogVisible: Bool {
-        showRestoreConfirmation || showClaudeMenu || showOpenCodeMenu || showSettings
+        showRestoreConfirmation || showClaudeMenu || showTaskQueue || showOpenCodeMenu || showSettings
             || sessionStore.showCommandPalette || sessionStore.filePreview != nil
     }
 
@@ -175,6 +184,28 @@ struct PanelContentView: View {
                 .accessibilityLabel(L10n.shared.launchClaude)
                 .popover(isPresented: $showClaudeMenu, arrowEdge: .bottom) {
                     claudeMenuContent
+                }
+
+                Button(action: { showTaskQueue.toggle() }) {
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: "list.bullet")
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(width: 14, height: 14)
+                        if let count = sessionStore.activeSession?.taskQueue.pendingCount, count > 0 {
+                            Text("\(count)")
+                                .font(.system(size: 8, weight: .bold))
+                                .padding(2)
+                                .background(Circle().fill(DS.Color.accent))
+                                .offset(x: 5, y: -5)
+                        }
+                    }
+                    .dsChromeButton(isActive: showTaskQueue)
+                }
+                .buttonStyle(.plain)
+                .help("Task queue")
+                .accessibilityLabel("Task queue")
+                .popover(isPresented: $showTaskQueue, arrowEdge: .bottom) {
+                    taskQueueContent
                 }
 
                 Button(action: { showOpenCodeMenu.toggle() }) {
@@ -397,6 +428,9 @@ struct PanelContentView: View {
         .onChange(of: showClaudeMenu) {
             sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
         }
+        .onChange(of: showTaskQueue) {
+            sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
+        }
         .onChange(of: showOpenCodeMenu) {
             sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
         }
@@ -442,21 +476,52 @@ struct PanelContentView: View {
 
     private func launchClaude(mode: String) {
         let cmd = buildClaudeCommand(mode: mode)
-        if let paneId = sessionStore.activeSession?.focusedPaneId {
-            TerminalManager.shared.sendCommand(to: paneId, command: cmd)
-        }
+        sessionStore.launchManagedAgent(command: cmd)
         showClaudeMenu = false
     }
 
-    /// Mirrors the Claude menu: sends the launch command into the focused
-    /// pane's shell rather than spawning a new tab. opencode has no CLI flag
-    /// for an interactive resume picker, so the menu offers new + continue.
     private func launchOpenCode(continueLast: Bool) {
         let cmd = continueLast ? "opencode --continue" : "opencode"
-        if let paneId = sessionStore.activeSession?.focusedPaneId {
-            TerminalManager.shared.sendCommand(to: paneId, command: cmd)
-        }
+        sessionStore.launchManagedAgent(command: cmd)
         showOpenCodeMenu = false
+    }
+
+    private var taskQueueContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Task queue")
+                .font(.system(size: 13, weight: .semibold))
+            if !sessionStore.canEnqueueTask {
+                Text(L10n.shared.queueNeedsAgent).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            TextField("Prompt for agent", text: $queuedTaskDraft, axis: .vertical)
+                .lineLimit(2...4)
+                .textFieldStyle(.roundedBorder)
+            Button("Add task") {
+                if sessionStore.enqueueTask(queuedTaskDraft) { queuedTaskDraft = "" }
+            }
+            .disabled(!sessionStore.canEnqueueTask || queuedTaskDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            if let queue = sessionStore.activeSession?.taskQueue, !queue.tasks.isEmpty {
+                Divider()
+                ForEach(queue.tasks) { task in
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: task.state == .running ? "play.circle.fill" :
+                                task.state == .completed ? "checkmark.circle.fill" :
+                                task.state == .cancelled ? "xmark.circle" : "clock")
+                            .foregroundStyle(task.state == .running ? DS.Color.statusWorking : DS.Color.textTertiary)
+                        Text(task.prompt)
+                            .font(.system(size: 11))
+                            .lineLimit(2)
+                    }
+                }
+            } else {
+                Text("Add prompts to run them one at a time when the agent is ready.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .frame(width: 280)
     }
 
     @ViewBuilder
@@ -471,6 +536,7 @@ struct PanelContentView: View {
         }
         .padding(.vertical, 8)
         .frame(width: 220)
+        .disabled(!sessionStore.canLaunchManagedAgent)
     }
 
     @ViewBuilder
@@ -509,6 +575,7 @@ struct PanelContentView: View {
         }
         .padding(.vertical, 8)
         .frame(width: 220)
+        .disabled(!sessionStore.canLaunchManagedAgent)
     }
 
     @ViewBuilder
@@ -714,6 +781,26 @@ struct PanelContentView: View {
 
             Divider().padding(.vertical, 6)
 
+            Toggle(isOn: $useGPURenderer) {
+                Text(L10n.shared.gpuRenderingLabel)
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .padding(.horizontal, 12)
+            .onChange(of: useGPURenderer) { _, newValue in
+                TerminalManager.shared.setUseGPURenderer(newValue)
+            }
+
+            Text(L10n.shared.gpuRenderingHint)
+                .font(.system(size: 10))
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+                .padding(.top, 2)
+
+            Divider().padding(.vertical, 6)
+
             Text(L10n.shared.languageLabel)
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundColor(.secondary)
@@ -749,6 +836,23 @@ struct PanelContentView: View {
             }
             .toggleStyle(.checkbox)
             .padding(.horizontal, 12)
+
+            // What the shortcut actually does, always visible: the permission
+            // hint below only appears when access is missing, so on a machine
+            // where it was already granted the setting would otherwise name a
+            // key without ever explaining it.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.shared.hotkeySettingDescription)
+                if globalHotkeyEnabled {
+                    Text(L10n.shared.hotkeyTypingCaveat)
+                }
+            }
+            .font(.system(size: 10))
+            .foregroundColor(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.top, 2)
 
             if !hotkeyListenAccessGranted {
                 Button {

@@ -93,3 +93,100 @@ Plan de mejora basado en auditoría exhaustiva del codebase (correctness, perfor
 ## Tareas
 
 (ver checklist arriba)
+
+## Revisión global del 14 de octubre de 2026
+
+Complejidad: Complejo. Se reutiliza este plan para evitar duplicar la auditoría.
+
+Alcance: árbol de trabajo actual, incluidos los cambios previos sin commit. La primera fase es de diagnóstico y pruebas aisladas. Las correcciones se concretarán con evidencia, criterios de aceptación y confirmación del plan antes de modificar comportamiento.
+
+### Tareas verificables
+
+- [x] Ejecutar la suite existente para establecer la línea base: 131 tests, 0 fallos.
+- [x] Compilar la aplicación: se instaló Metal Toolchain 27A266a y los builds Debug y Release pasan.
+- [x] Revisar terminal, configuración de confianza, entrada de texto, enlaces y acceso a archivos.
+- [x] Revisar persistencia, privacidad, Git, actualizaciones, dependencias y CI.
+- [x] Revisar colas, timers, renderizado, cachés y crecimiento de memoria/disco.
+- [x] Reproducir los hallazgos principales en entornos temporales sin ejecutar operaciones Git de escritura ni tocar datos personales.
+- [x] Registrar prioridades, evidencia, limitaciones y propuesta de corrección con verificación.
+
+Criterios: cada hallazgo debe incluir un flujo alcanzable, ubicación concreta y una prueba o razonamiento verificable. Separar riesgos demostrados de hipótesis y mediciones pendientes. No atribuir mejoras de rendimiento sin medición. No alterar los cambios anteriores del usuario.
+
+### Revisión y correcciones propuestas
+
+Informe: `docs/auditoria_seguridad_rendimiento_2026_10_14.md`.
+Reproducciones: `docs/audit_checks_2026_10_14.py`.
+
+La auditoría inicial registró seis hallazgos de prioridad alta y siete de fiabilidad/rendimiento, más decisiones explícitas de seguridad. La primera tanda posterior corrigió siete hallazgos; las tareas restantes se conservan abiertas a continuación.
+
+- [x] Confirmar el plan de la primera tanda: autorizado por el usuario el 14 de octubre de 2026. Sin commits.
+- [x] Corregir Sparkle, permisos de sesiones, directorios de checkpoints, identidad de worktrees, runner de procesos, versiones futuras y appcast con tests.
+- [ ] Confirmar y corregir destinatario, entrega, recuperación y retención de tareas de la cola.
+- [x] Corregir límites de almacenamiento, cachés y operaciones bloqueantes de UI; comparar mediciones antes y después.
+- [ ] Resolver rutas de pegado y previews, acordar políticas de OSC 52, URL y confianza; mejorar CI y distribución.
+
+### Primera tanda autorizada
+
+- [x] Instalar Metal Toolchain y verificar un build completo.
+- [x] Añadir regresiones de permisos `0700`/`0600`, backups privados y archivo incompatible que no se sobrescribe.
+- [x] Mantener alcance de checkpoints en el directorio del proyecto, con regresiones para directorios anidados.
+- [x] Usar ruta estable de worktree, validar ruta/repo/rama y abortar descarte y cierre ante fallos; verificar con ejecutor simulado, sin Git de escritura real.
+- [x] Compartir runner que drene ambas salidas y limite memoria, tiempo y cancelación; probar stdout/stderr simultáneos, overflow y timeout.
+- [x] Reparar sustitución de items XML del appcast con tests de versiones intermedias, idempotencia, atributos escapados y rechazo de DTD y entidades.
+- [x] Exigir Sparkle corregido y resolver lockfile sin actualizar SwiftTerm deliberadamente.
+- [x] Ejecutar suite Swift, tests Python, builds Debug y Release y revisión automática de seguridad; documentar resultados y límites de la tanda.
+
+### Revisión de la primera tanda
+
+152 tests Swift y cinco tests Python pasan. Builds Debug y Release correctos. Siete hallazgos corregidos: A01, A03, A04, A05, A06, A11 y A13. No se introdujeron nuevos mensajes de warning frente a la línea base. Se verificó número constante de ejecuciones Git en la validación de listas de worktrees. Bandit mantiene alertas de ElementTree, con el riesgo de DTD y entidades mitigado explícitamente y cubierto por tests. No se probaron borrados reales de Git ni actualizaciones de la app en vivo. Sin commits.
+
+### Segunda tanda autorizada
+
+El usuario autorizó corregir la cola con tests y build, sin commits. Solo son elegibles los agentes administrados por Notchly. Los agentes escritos manualmente en un shell quedan excluidos. Los lanzamientos administrados ejecutan directamente el binario del agente en su PTY y no vuelven a un shell interactivo al salir. El entorno de login se resuelve con un comando fijo en un proceso separado y acotado, que nunca recibe prompts. Se conservará el panel destinatario de cada tarea; las tareas interrumpidas no se reenviarán automáticamente.
+
+- [x] Reproducir el envío de un prompt al shell con un fixture aislado y cubrir las puertas de entrega antes de cambiar el comportamiento.
+- [x] Identificar lanzamientos administrados y ejecutar directamente el agente, sin fallback a shell.
+- [x] Verificar proceso y grupo de foreground, prompt vacío, estado de actividad y bracketed paste en cada entrega; fallar cerrado ante datos desconocidos.
+- [x] Vincular tareas al panel, consumir el estado listo al enviar y confirmar actividad o una respuesta nueva y disponibilidad estable antes de avanzar FIFO; separar la cola del umbral de notificación de siete segundos.
+- [x] Invalidar callbacks de terminales reemplazados y recuperar cancelación, cierre, sleep y reinicio sin replay de tareas en curso.
+- [x] Deshabilitar la cola para terminales comunes y mostrar el motivo al usuario.
+- [x] Ejecutar pruebas de regresión, fixtures de proceso/PTY, suite completa, build y análisis automático de seguridad. Documentar límites sin afirmar que el texto de un TUI es un protocolo de confirmación.
+
+Resultado de la segunda tanda: 163 tests Swift y nueve tests Python pasan. Builds Debug y Release correctos, sin nuevos mensajes de warning. Fixtures de PTY y resolución de ambos agentes locales verificados. Informe actualizado con la dependencia del TUI, ausencia de ACK, límite del debounce de persistencia y confianza en los ejecutables locales. No se hicieron commits.
+
+### Tercera tanda autorizada
+
+El usuario autorizó los límites de historial y comandos, cachés acotadas y extracción de accesos bloqueantes de UI, con tests y build, sin commits. Eligió omitir comandos mayores de 16 KiB del autocompletado sin truncarlos ni modificar su ejecución. Se mantiene la importación de zsh y la retención visible de tareas de la cola. Se conservan frecuencia y recencia para elegir los 500 comandos retenidos.
+
+- [x] Historial con límite efectivo de 5 MiB tras cada flush, rotación a una cola de hasta 3 MiB incluso sin newline, lectura acotada y permisos privados.
+- [x] Límite de 500 comandos tras carga, importación, registro y guardado; lectura de zsh acotada; rechazo de comandos mayores de 16 KiB, sin truncarlos.
+- [x] Cachés, snapshots pendientes y metadatos de seeding acotados; comprobar evicción, reapertura, borrados y cambios pendientes sin pérdida.
+- [x] Paleta y autocomplete con entrega asíncrona y protección de resultados obsoletos, sin queue.sync en UI.
+- [x] Snapshots de checkpoints por repositorio fuera de main; contar llamadas con 1, 10 y 50 sesiones compartidas.
+- [x] Arranque/configuración, validación OSC 7 y operaciones de worktree fuera de main, manteniendo confianza, identidad y sesión objetivo.
+- [x] Lectura y guardado de sesiones fuera de main, con un snapshot pendiente, flush final y protección de versiones incompatibles.
+- [x] Regresiones y cargas de 1.000/10.000 operaciones con fixtures; demostrar el hilo de I/O, ejecutar suite, tests Python, builds y revisión automática de seguridad.
+
+La sincronización final al terminar la aplicación se conserva para no perder escrituras pendientes. El análisis de previews y la política de privacidad del historial siguen en la siguiente tanda.
+
+Resultado: 187 tests Swift y nueve tests Python pasan. Builds Debug y Release sin nuevos warnings. Historial sin newline a 3 MiB, comandos a 500 y cachés verificadas por entradas y bytes. Dos consultas Git con 1, 10 y 50 sesiones y con 50 worktrees comunes. Pruebas de carga de 1.000/10.000 operaciones y coalescing de snapshots/OSC 7. Revisión automática de seguridad y diff correctos. Permanecen la retención de tareas y los previews de la siguiente tanda. No se hicieron commits.
+
+
+### Cuarta tanda autorizada
+
+El usuario autorizó unificar el pegado, proteger previews y verificar tests/build, además de un commit de los cambios sólidos. Se conserva el límite de 5 MiB del preview. Los enlaces simbólicos finales y archivos especiales se rechazan; las imágenes se decodifican desde los bytes ya validados, solo el primer frame y con un máximo de 16 millones de píxeles. El fallback externo se mantiene para archivos regulares grandes o formatos no soportados, únicamente si la solicitud sigue vigente. Un fallo de acceso no provoca apertura externa.
+
+- [x] Unificar Cmd+V y menú contextual con saneamiento y bracketed paste según el modo del terminal, sin añadir Enter; compartir framing con la cola.
+- [x] Leer previews mediante descriptor regular, sin seguimiento de symlinks finales, con límite de tamaño y cancelación durante la lectura.
+- [x] Acotar decodificación de imágenes y distinguir rechazo de fallback válido.
+- [x] Propagar cancelación al worker e invalidar resultados al reemplazar o cerrar el preview antes de cualquier efecto.
+- [x] Probar archivos especiales, límites, controles, cancelación y resultados obsoletos; ejecutar suite, Python, Debug/Release y revisión automática de seguridad.
+- [x] Revisar cambios acumulados e identidad Git para un commit coherente con el alcance verificado, sin push.
+
+Ajuste de verificación: el fixture BMP incompleto no publica dimensiones en ImageIO. Se reemplaza por un PNG válido de 4001 x 4000 píxeles comprimido por ImageIO. La prueba debe demostrar que pesa menos de 5 MiB, que sus dimensiones se leen y que el loader rechaza la decodificación por el límite de píxeles.
+
+Resultado de la cuarta tanda: 207 tests Swift y nueve tests Python pasan. Builds Debug y Release sin nuevos warnings. Pegado unificado, tipos no regulares rechazados, lectura y píxeles acotados y cargas canceladas/obsoletas descartadas. Revisión automática, reproducción y diff completados. El commit autorizado agrupa el alcance acumulado revisado; no incluye push. OSC 52, URLs, renovación de confianza, distribución y retención de tareas permanecen pendientes.
+
+Revisión de identidad: cada apertura del mismo archivo recibe un UUID diferente y el contenido visible queda asociado a esa apertura. Una tarea cancelada se rechaza antes de modificar el token vigente. La regresión de reapertura está en la suite.
+
+Ajuste de ejecución final: un lanzamiento de tests coincidió con el final del build Release y falló por `build.db` bloqueado. Release terminó correctamente. Se verifica su salida antes de relanzar la suite secuencialmente; no se cambia código ni se omite la suite.

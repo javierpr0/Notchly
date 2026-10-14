@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import os
 
-private let logger = Logger(subsystem: "com.emac.notchly", category: "ProjectConfig")
+private nonisolated let logger = Logger(subsystem: "com.emac.notchly", category: "ProjectConfig")
 
 /// Per-project configuration loaded from `.notchy.json` in the project root.
 ///
@@ -24,7 +24,7 @@ private let logger = Logger(subsystem: "com.emac.notchly", category: "ProjectCon
 /// each project must be explicitly trusted by the user before its config is
 /// applied. Trust is persisted by canonical path; defaults (no .notchy.json)
 /// require no prompt.
-struct ProjectConfig: Codable {
+nonisolated struct ProjectConfig: Codable, Sendable {
     var shell: String?
     var command: String?
     var env: [String: String]?
@@ -34,7 +34,7 @@ struct ProjectConfig: Codable {
     /// (e.g. via `ProjectTrustStore.loadTrustedConfig(from:)`).
     static func loadRaw(from directory: String) -> ProjectConfig? {
         let path = (directory as NSString).appendingPathComponent(".notchy.json")
-        guard let data = FileManager.default.contents(atPath: path) else { return nil }
+        guard let data = try? BoundedFileIO.read(at: URL(fileURLWithPath: path), maxBytes: 64 * 1024) else { return nil }
         do {
             return try JSONDecoder().decode(ProjectConfig.self, from: data)
         } catch {
@@ -53,18 +53,18 @@ enum ProjectTrustStore {
     /// once (modally) and persists the answer. Repeated rejections suppress
     /// the prompt.
     @MainActor
-    static func loadTrustedConfig(from directory: String) -> ProjectConfig? {
-        let path = (directory as NSString).appendingPathComponent(".notchy.json")
-        guard FileManager.default.fileExists(atPath: path) else { return nil }
-        let canonical = canonicalPath(directory)
+    static func loadTrustedConfig(from directory: String, isCurrent: () -> Bool = { true }) async -> ProjectConfig? {
+        let inspected = await Task.detached(priority: .userInitiated) {
+            (canonicalPath(directory), ProjectConfig.loadRaw(from: directory))
+        }.value
+        guard isCurrent(), let raw = inspected.1 else { return nil }
+        let canonical = inspected.0
 
         if isTrusted(canonical) {
-            return ProjectConfig.loadRaw(from: directory)
+            return raw
         }
         if isDismissed(canonical) { return nil }
 
-        // Read the raw config to surface what the user is being asked to trust.
-        guard let raw = ProjectConfig.loadRaw(from: directory) else { return nil }
 
         let alert = NSAlert()
         alert.messageText = "Trust this project's launch config?"
@@ -89,14 +89,15 @@ enum ProjectTrustStore {
         }
     }
 
-    static func revokeTrust(for directory: String) {
-        let canonical = canonicalPath(directory)
+    @MainActor
+    static func revokeTrust(for directory: String) async {
+        let canonical = await Task.detached { canonicalPath(directory) }.value
         var trusted = trustedSet()
         trusted.remove(canonical)
         UserDefaults.standard.set(Array(trusted), forKey: trustedKey)
     }
 
-    private static func canonicalPath(_ directory: String) -> String {
+    private nonisolated static func canonicalPath(_ directory: String) -> String {
         let url = URL(fileURLWithPath: directory).standardizedFileURL
         return url.resolvingSymlinksInPath().path
     }

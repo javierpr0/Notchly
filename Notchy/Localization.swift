@@ -51,6 +51,8 @@ final class L10n {
     var unpinPanel: String { isSpanish ? "Desanclar panel" : "Unpin panel" }
     var pinPanelOpen: String { isSpanish ? "Anclar panel" : "Pin panel open" }
     var settings: String { isSpanish ? "Ajustes" : "Settings" }
+    var queueNeedsAgent: String { isSpanish ? "Inicia Claude u OpenCode desde Notchly para usar la cola." : "Start Claude or OpenCode from Notchly to use the queue." }
+
     var launchClaude: String { isSpanish ? "Iniciar Claude" : "Launch Claude" }
     var launchOpenCode: String { isSpanish ? "Iniciar opencode" : "Launch opencode" }
     var continueLastSession: String { isSpanish ? "Continuar última sesión" : "Continue last session" }
@@ -86,6 +88,12 @@ final class L10n {
     var fontSize: String { isSpanish ? "Tamaño de fuente" : "Font Size" }
     var reset: String { isSpanish ? "Restablecer" : "Reset" }
     var languageLabel: String { isSpanish ? "Idioma" : "Language" }
+    var gpuRenderingLabel: String { isSpanish ? "Renderizado por GPU" : "GPU Rendering" }
+    var gpuRenderingHint: String {
+        isSpanish
+            ? "Texto más nítido y menor uso de CPU. Desactívalo si ves fallos gráficos."
+            : "Sharper text and lower CPU usage. Turn off if you see rendering glitches."
+    }
 
     // MARK: - Notifications
 
@@ -189,6 +197,22 @@ final class L10n {
     // MARK: - Global hotkey
 
     var hotkeySettingLabel: String { isSpanish ? "Atajo global (tecla `)" : "Global backtick hotkey" }
+    /// Explains what the feature *does*. The permission hint below only shows
+    /// when access is missing, so without this the setting names a key without
+    /// ever saying what pressing it accomplishes.
+    var hotkeySettingDescription: String {
+        isSpanish
+            ? "Abre y cierra el panel de Notchly con la tecla ` desde cualquier app, sin usar el ratón."
+            : "Press ` from any app to show or hide the Notchly panel, without reaching for the mouse."
+    }
+    /// The monitor intentionally does not consume the keystroke (see
+    /// AppDelegate.installHotkeyIfEnabled), so the character still types.
+    /// Users who write backticks often need to know that before enabling it.
+    var hotkeyTypingCaveat: String {
+        isSpanish
+            ? "La tecla ` se sigue escribiendo con normalidad, así que al escribirla también se abrirá el panel."
+            : "The ` character still types normally, so typing it also opens the panel."
+    }
     var hotkeyPermissionHint: String { isSpanish ? "Requiere Monitorización de Entrada para funcionar desde otras apps" : "Needs Input Monitoring to work from other apps" }
     var openInputMonitoringSettings: String { isSpanish ? "Abrir Monitorización de Entrada" : "Open Input Monitoring settings" }
 

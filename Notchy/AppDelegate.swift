@@ -50,7 +50,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         setupNotificationActions()
         setupUpdater()
         observeUpdaterWindows()
-        FullDiskAccessChecker.promptIfNeeded()
+        Task { await FullDiskAccessChecker.promptIfNeeded() }
 
         // Spawn one idle shell in the background so the user's next "+" tab
         // (or the next session selection that needs a fresh terminal) skips
@@ -327,6 +327,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     private func showContextMenu() {
         let menu = NSMenu()
+        menu.autoenablesItems = false
 
         let notchItem = NSMenuItem(
             title: L10n.shared.showInNotch,
@@ -364,6 +365,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
         // Checkpoint section
         let eligibleSessions = sessionStore.checkpointEligibleSessions
+        var saveItems: [UUID: NSMenuItem] = [:]
+        var restoreItems: [UUID: NSMenuItem] = [:]
         if !eligibleSessions.isEmpty {
             menu.addItem(.separator())
 
@@ -377,6 +380,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 keyEquivalent: ""
             )
             let saveMenu = NSMenu()
+            saveMenu.autoenablesItems = false
             for session in eligibleSessions {
                 let item = NSMenuItem(
                     title: session.projectName,
@@ -385,12 +389,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 )
                 item.target = self
                 item.representedObject = session.id
-                if let dir = session.projectPath {
-                    let projectDir = (dir as NSString).deletingLastPathComponent
-                    item.isEnabled = CheckpointManager.shared.isGitRepo(in: projectDir)
-                } else {
-                    item.isEnabled = false
-                }
+                item.isEnabled = false
+                saveItems[session.id] = item
                 saveMenu.addItem(item)
             }
             saveItem.submenu = saveMenu
@@ -402,11 +402,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 keyEquivalent: ""
             )
             let restoreMenu = NSMenu()
+            restoreMenu.autoenablesItems = false
             for session in eligibleSessions {
-                guard let dir = session.projectPath else { continue }
-                let projectDir = (dir as NSString).deletingLastPathComponent
-                let hasCheckpoint = !CheckpointManager.shared.checkpoints(for: session.projectName, in: projectDir).isEmpty
-                guard hasCheckpoint else { continue }
+                guard session.checkpointDirectory != nil else { continue }
                 let item = NSMenuItem(
                     title: session.projectName,
                     action: #selector(restoreLastCheckpoint(_:)),
@@ -414,6 +412,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 )
                 item.target = self
                 item.representedObject = session.id
+                item.isEnabled = false
+                restoreItems[session.id] = item
                 restoreMenu.addItem(item)
             }
             if restoreMenu.items.count > 0 {
@@ -442,6 +442,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         )
         menu.addItem(quitItem)
 
+        let projects = eligibleSessions.compactMap { session in
+            session.checkpointDirectory.map { CheckpointProject(id: session.id, name: session.projectName, directory: $0) }
+        }
+        Task { [weak self, weak menu] in
+            let snapshot = await Task.detached(priority: .utility) {
+                CheckpointManager.shared.availability(for: projects)
+            }.value
+            guard let self, let menu else { return }
+            for project in projects {
+                guard let session = self.sessionStore.sessions.first(where: { $0.id == project.id }),
+                      session.projectName == project.name, session.checkpointDirectory == project.directory else { continue }
+                saveItems[project.id]?.isEnabled = snapshot[project.id]?.isRepository == true
+                restoreItems[project.id]?.isEnabled = snapshot[project.id]?.latest != nil
+            }
+            menu.update()
+        }
+
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
@@ -461,10 +478,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     @objc private func restoreLastCheckpoint(_ sender: NSMenuItem) {
         guard let sessionId = sender.representedObject as? UUID,
               let session = sessionStore.sessions.first(where: { $0.id == sessionId }),
-              let dir = session.projectPath else { return }
-        let projectDir = (dir as NSString).deletingLastPathComponent
-        guard let latest = CheckpointManager.shared.checkpoints(for: session.projectName, in: projectDir).first else { return }
-        sessionStore.restoreCheckpoint(latest, for: sessionId)
+              let dir = session.checkpointDirectory else { return }
+        let projectName = session.projectName
+        Task { [weak self] in
+            let latest = await Task.detached(priority: .userInitiated) {
+                CheckpointManager.shared.checkpoints(for: projectName, in: dir).first
+            }.value
+            guard let self, let latest,
+                  let current = self.sessionStore.sessions.first(where: { $0.id == sessionId }),
+                  current.checkpointDirectory == dir, current.projectName == projectName else { return }
+            self.sessionStore.restoreCheckpoint(latest, for: sessionId)
+        }
     }
 
     @objc private func toggleReplaceNotch() {

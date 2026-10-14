@@ -6,7 +6,7 @@ import Foundation
 /// Every function here is pure so the rules can be asserted directly. The
 /// filesystem-dependent halves (does this shell exist, is this path really a
 /// directory) stay in `TerminalManager`, which composes them with these checks.
-enum ShellSafety {
+nonisolated enum ShellSafety {
 
     // MARK: - Text leaving the terminal
 
@@ -63,8 +63,8 @@ enum ShellSafety {
     /// clipboard content is attacker-influenced (a web page can put anything
     /// on the pasteboard), so ESC bytes that would inject terminal control
     /// sequences are stripped. Unlike paths, newlines and tabs are preserved:
-    /// multiline paste is a legitimate workflow — each newline behaves like
-    /// pressing Enter, exactly as if the user had typed it.
+    /// multiline paste is a legitimate workflow. Framing is handled separately
+    /// according to the terminal's bracketed paste mode.
     static func sanitizePastedText(_ s: String) -> String {
         String(s.unicodeScalars.filter { scalar in
             if scalar == "\n" || scalar == "\t" { return true }
@@ -132,5 +132,43 @@ enum ShellSafety {
         // A bare absolute path is what shells emit when they skip the URL form.
         if raw.hasPrefix("/") { return raw }
         return nil
+    }
+}
+
+nonisolated enum TerminalPastePolicy {
+    static func packet(for text: String, bracketed: Bool) -> String? {
+        let safe = ShellSafety.sanitizePastedText(text)
+        guard !safe.isEmpty else { return nil }
+        return bracketed ? "\u{1b}[200~" + safe + "\u{1b}[201~" : safe
+    }
+}
+
+nonisolated struct DirectoryUpdateGate {
+    struct Request: Sendable {
+        let id: UUID
+        let raw: String
+    }
+    private var latestID = UUID()
+    private var pending: Request?
+    private var running: Request?
+    var hasPending: Bool { pending != nil || running != nil }
+
+    mutating func enqueue(_ raw: String) {
+        guard raw.utf8.count <= 16 * 1024 else { return }
+        latestID = UUID()
+        pending = Request(id: latestID, raw: raw)
+    }
+
+    mutating func begin() -> Request? {
+        guard running == nil, let request = pending else { return nil }
+        pending = nil
+        running = request
+        return request
+    }
+
+    mutating func finish(_ id: UUID) -> Bool {
+        guard running?.id == id else { return false }
+        running = nil
+        return latestID == id
     }
 }

@@ -23,7 +23,18 @@ enum FullDiskAccessChecker {
     /// `isReadableFile(atPath:)` lies under TCC — protected paths may report
     /// as non-existent rather than non-readable — so a real read is the only
     /// reliable signal.
-    static func hasFullDiskAccess() -> Bool {
+    private static var accessProbe: Task<Bool, Never>?
+
+    static func hasFullDiskAccess() async -> Bool {
+        if let accessProbe { return await accessProbe.value }
+        let probe = Task.detached(priority: .utility) { detectFullDiskAccess() }
+        accessProbe = probe
+        let result = await probe.value
+        accessProbe = nil
+        return result
+    }
+
+    private nonisolated static func detectFullDiskAccess() -> Bool {
         let home = FileManager.default.homeDirectoryForCurrentUser
 
         // Paths that ALWAYS require FDA to read for the current user, in
@@ -54,13 +65,13 @@ enum FullDiskAccessChecker {
         return true
     }
 
-    private enum ProbeResult {
+    private nonisolated enum ProbeResult {
         case readable
         case denied
         case notPresent
     }
 
-    private static func probeReadable(at url: URL) -> ProbeResult {
+    private nonisolated static func probeReadable(at url: URL) -> ProbeResult {
         var isDir: ObjCBool = false
         let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
 
@@ -85,7 +96,7 @@ enum FullDiskAccessChecker {
         return probeFileRead(at: url, knownExists: true)
     }
 
-    private static func probeFileRead(at url: URL, knownExists: Bool) -> ProbeResult {
+    private nonisolated static func probeFileRead(at url: URL, knownExists: Bool) -> ProbeResult {
         do {
             let handle = try FileHandle(forReadingFrom: url)
             try handle.close()
@@ -95,7 +106,7 @@ enum FullDiskAccessChecker {
         }
     }
 
-    private static func classify(_ error: NSError, exists: Bool) -> ProbeResult {
+    private nonisolated static func classify(_ error: NSError, exists: Bool) -> ProbeResult {
         // Foundation maps EPERM/EACCES to NSFileReadNoPermissionError.
         if error.domain == NSCocoaErrorDomain {
             switch error.code {
@@ -136,10 +147,10 @@ enum FullDiskAccessChecker {
     }
 
     /// Shows the permission dialog if the user hasn't dismissed it and FDA is not granted.
-    static func promptIfNeeded() {
+    static func promptIfNeeded() async {
         installActiveObserverIfNeeded()
         guard !userDismissed else { return }
-        let granted = hasFullDiskAccess()
+        let granted = await hasFullDiskAccess()
         cachedResult = granted
         guard !granted else { return }
 
@@ -164,13 +175,13 @@ enum FullDiskAccessChecker {
             queue: .main
         ) { _ in
             Task { @MainActor in
-                handleAppBecameActive()
+                await handleAppBecameActive()
             }
         }
     }
 
-    private static func handleAppBecameActive() {
-        let granted = hasFullDiskAccess()
+    private static func handleAppBecameActive() async {
+        let granted = await hasFullDiskAccess()
         defer { cachedResult = granted }
 
         guard awaitingPermissionGrant else { return }

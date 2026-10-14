@@ -5,6 +5,7 @@ struct CommandPaletteView: View {
     let onExecute: (String) -> Void
     let onDismiss: () -> Void
 
+    @State private var isLoading = true
     @State private var searchText = ""
     @State private var selectedIndex = 0
     @State private var commands: [StoredCommand] = []
@@ -15,7 +16,11 @@ struct CommandPaletteView: View {
             searchField
             Divider()
                 .background(Color.white.opacity(0.1))
-            commandList
+            if isLoading {
+                ProgressView().controlSize(.small).padding(12)
+            } else {
+                commandList
+            }
         }
         .frame(width: 500)
         .background(Color(nsColor: NSColor(white: 0.15, alpha: 0.95)))
@@ -25,9 +30,16 @@ struct CommandPaletteView: View {
                 .stroke(Color.white.opacity(0.08), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.5), radius: 20)
-        .onAppear {
-            commands = CommandStore.shared.commands(for: currentDirectory)
-                .sorted { $0.count > $1.count }
+        .task(id: currentDirectory) {
+            isLoading = true
+            commands = []
+            filtered = []
+            selectedIndex = 0
+            let loaded = await CommandStore.shared.commands(for: currentDirectory)
+            guard !Task.isCancelled else { return }
+            commands = loaded.sorted { $0.count > $1.count }
+            isLoading = false
+            selectedIndex = 0
             applyFilter()
         }
     }
@@ -177,6 +189,7 @@ struct CommandPaletteView: View {
     // MARK: - Execution
 
     private func executeSelected() {
+        guard !isLoading else { return }
         let command: String
         if filtered.indices.contains(selectedIndex) {
             command = filtered[selectedIndex].text

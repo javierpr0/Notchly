@@ -4,6 +4,10 @@ import Darwin
 
 @MainActor
 final class StorageLimitsTests: XCTestCase {
+    private var privacy: PrivacyPreferences {
+        PrivacyPreferences(initial: .init(terminalOutput: true, commands: true, zshImport: true))
+    }
+
     private func temporary() throws -> URL {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -13,7 +17,7 @@ final class StorageLimitsTests: XCTestCase {
 
     func testHistoryRotatesWithoutNewlinesAndNeverExceedsFiveMiB() async throws {
         let root = try temporary()
-        let manager = SessionHistoryManager(baseDir: root)
+        let manager = SessionHistoryManager(baseDir: root, privacy: privacy)
         let pane = UUID()
         for _ in 0..<8 { manager.appendData(Data(repeating: 65, count: 1024 * 1024), for: pane) }
         let counts = await manager.cacheCounts()
@@ -28,7 +32,7 @@ final class StorageLimitsTests: XCTestCase {
     }
 
     func testHistoryKeepsRecentOutputAndFlushesPendingWritesBeforeRead() async throws {
-        let manager = SessionHistoryManager(baseDir: try temporary())
+        let manager = SessionHistoryManager(baseDir: try temporary(), privacy: privacy)
         let pane = UUID()
         var oversized = Data(repeating: 65, count: 8 * 1024 * 1024)
         oversized.append(Data("\nLAST_RESPONSE\n".utf8))
@@ -88,7 +92,7 @@ final class StorageLimitsTests: XCTestCase {
         let history = root.appendingPathComponent("zsh_history")
         try Data((0..<1_000).map { ": \(1_700_000_000 + $0):0;fixture \($0)" }.joined(separator: "\n").utf8).write(to: history)
         let commandsRoot = root.appendingPathComponent("commands")
-        let store = CommandStore(baseDir: commandsRoot, historyURL: history)
+        let store = CommandStore(baseDir: commandsRoot, historyURL: history, privacy: privacy)
         store.importHistoryIfNeeded(for: "/fixture")
         let imported = await store.commands(for: "/fixture")
         XCTAssertEqual(imported.count, 500)
@@ -99,7 +103,7 @@ final class StorageLimitsTests: XCTestCase {
         XCTAssertEqual(recorded.count, 500)
         XCTAssertTrue(recorded.allSatisfy { $0.text.hasPrefix("recorded ") })
         store.flushSync()
-        let reopened = CommandStore(baseDir: commandsRoot, historyURL: history)
+        let reopened = CommandStore(baseDir: commandsRoot, historyURL: history, privacy: privacy)
         let loaded = await reopened.commands(for: "/fixture")
         XCTAssertEqual(loaded.count, 500)
         XCTAssertEqual(Set(loaded.map(\.text)), Set(recorded.map(\.text)))
@@ -112,7 +116,7 @@ final class StorageLimitsTests: XCTestCase {
     func testLegacyOversizedStoreIsTrimmedOnLoadAndSaved() async throws {
         let root = try temporary()
         let history = root.appendingPathComponent("missing-history")
-        let store = CommandStore(baseDir: root, historyURL: history)
+        let store = CommandStore(baseDir: root, historyURL: history, privacy: privacy)
         store.recordCommand("create bucket", in: "/fixture")
         _ = await store.commands(for: "/fixture")
         store.flushSync()
@@ -120,7 +124,7 @@ final class StorageLimitsTests: XCTestCase {
         let legacy = CommandFile(commands: (0..<1_000).map { StoredCommand(text: "legacy \($0)", count: 1, lastUsed: Date(timeIntervalSince1970: Double($0))) })
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(legacy).write(to: file)
-        let reopened = CommandStore(baseDir: root, historyURL: history)
+        let reopened = CommandStore(baseDir: root, historyURL: history, privacy: privacy)
         let loaded = await reopened.commands(for: "/fixture")
         XCTAssertEqual(loaded.count, 500)
         XCTAssertEqual(loaded.first?.text, "legacy 999")
@@ -133,7 +137,7 @@ final class StorageLimitsTests: XCTestCase {
         let root = try temporary()
         let history = root.appendingPathComponent("history")
         try Data("keep\ndelete me\n".utf8).write(to: history)
-        let store = CommandStore(baseDir: root.appendingPathComponent("commands"), historyURL: history)
+        let store = CommandStore(baseDir: root.appendingPathComponent("commands"), historyURL: history, privacy: privacy)
         store.importHistoryIfNeeded(for: "/first")
         _ = await store.commands(for: "/first")
         store.deleteCommand("delete me", in: "/first")
@@ -155,7 +159,7 @@ final class StorageLimitsTests: XCTestCase {
         let gate = DispatchSemaphore(value: 0)
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
         let snapshot = try encoder.encode(CommandFile(commands: [StoredCommand(text: "fixture", count: 1, lastUsed: Date())]))
-        let store = CommandStore(baseDir: try temporary(), fileReader: { _ in
+        let store = CommandStore(baseDir: try temporary(), privacy: privacy, fileReader: { _ in
             XCTAssertFalse(Thread.isMainThread)
             entered.fulfill()
             guard gate.wait(timeout: .now() + 5) == .success else { throw BoundedFileIO.Failure.invalidFile }
@@ -170,7 +174,7 @@ final class StorageLimitsTests: XCTestCase {
     }
 
     func testHistoryHandleAndPendingCachesAreBounded() async throws {
-        let manager = SessionHistoryManager(baseDir: try temporary())
+        let manager = SessionHistoryManager(baseDir: try temporary(), privacy: privacy)
         for _ in 0..<50 { manager.appendData(Data("small".utf8), for: UUID()) }
         let counts = await manager.cacheCounts()
         XCTAssertLessThanOrEqual(counts.handles, 8)
@@ -179,7 +183,7 @@ final class StorageLimitsTests: XCTestCase {
     }
 
     func testCanonicalCacheKeysPreserveChangesAcrossEquivalentPaths() async throws {
-        let store = CommandStore(baseDir: try temporary())
+        let store = CommandStore(baseDir: try temporary(), privacy: privacy)
         store.recordCommand("first", in: "/fixture/")
         store.recordCommand("second", in: "/fixture/child/..")
         let commands = await store.commands(for: "/fixture")
@@ -196,7 +200,7 @@ final class StorageLimitsTests: XCTestCase {
         let link = root.appendingPathComponent("storage")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
         XCTAssertThrowsError(try BoundedFileIO.writePrivate(Data("private".utf8), to: link.appendingPathComponent("file")))
-        let commands = CommandStore(baseDir: link)
+        let commands = CommandStore(baseDir: link, privacy: privacy)
         commands.recordCommand("should not persist", in: "/fixture")
         let loaded = await commands.commands(for: "/fixture")
         XCTAssertTrue(loaded.isEmpty)
@@ -208,7 +212,7 @@ final class StorageLimitsTests: XCTestCase {
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
         let commands = (0..<100).map { StoredCommand(text: "fixture \($0) " + String(repeating: "x", count: 15_900), count: 1, lastUsed: .distantPast) }
         let data = try encoder.encode(CommandFile(commands: commands))
-        let store = CommandStore(baseDir: try temporary(), fileReader: { _ in data })
+        let store = CommandStore(baseDir: try temporary(), privacy: privacy, fileReader: { _ in data })
         for index in 0..<10 { _ = await store.commands(for: "/fixture/\(index)") }
         let counts = await store.cacheCounts()
         XCTAssertLessThan(counts.directories, 10)
@@ -224,7 +228,7 @@ final class StorageLimitsTests: XCTestCase {
     func testCorruptCountersCannotOverflowOnRecord() async throws {
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
         let data = try encoder.encode(CommandFile(commands: [StoredCommand(text: "saturated", count: Int.max, lastUsed: .distantPast)]))
-        let store = CommandStore(baseDir: try temporary(), fileReader: { _ in data })
+        let store = CommandStore(baseDir: try temporary(), privacy: privacy, fileReader: { _ in data })
         store.recordCommand("saturated", in: "/fixture")
         let commands = await store.commands(for: "/fixture")
         XCTAssertEqual(commands.first?.count, Int.max)

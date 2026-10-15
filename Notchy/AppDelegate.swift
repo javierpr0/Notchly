@@ -40,6 +40,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Task {
+            await PrivacyPreferences.shared.initializeIfNeeded()
+            finishLaunching()
+        }
+    }
+
+    private func finishLaunching() {
         syncSparkleLanguage()
         setupStatusItem()
         setupPanel()

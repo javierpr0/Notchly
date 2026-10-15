@@ -5,6 +5,7 @@ struct CommandPaletteView: View {
     let onExecute: (String) -> Void
     let onDismiss: () -> Void
 
+    @State private var privacyEpoch = PrivacyPreferences.shared.snapshot.commandEpoch
     @State private var isLoading = true
     @State private var searchText = ""
     @State private var selectedIndex = 0
@@ -30,13 +31,22 @@ struct CommandPaletteView: View {
                 .stroke(Color.white.opacity(0.08), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.5), radius: 20)
-        .task(id: currentDirectory) {
+        .onReceive(NotificationCenter.default.publisher(for: .notchlyPrivacyChanged)) { _ in
+            let next = PrivacyPreferences.shared.snapshot.commandEpoch
+            guard next != privacyEpoch else { return }
+            commands = []
+            filtered = []
+            isLoading = true
+            privacyEpoch = next
+        }
+        .task(id: currentDirectory + privacyEpoch.uuidString) {
             isLoading = true
             commands = []
             filtered = []
             selectedIndex = 0
+            let epoch = privacyEpoch
             let loaded = await CommandStore.shared.commands(for: currentDirectory)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, PrivacyPreferences.shared.snapshot.commandEpoch == epoch else { return }
             commands = loaded.sorted { $0.count > $1.count }
             isLoading = false
             selectedIndex = 0
@@ -189,7 +199,7 @@ struct CommandPaletteView: View {
     // MARK: - Execution
 
     private func executeSelected() {
-        guard !isLoading else { return }
+        guard !isLoading, PrivacyPreferences.shared.snapshot.commandEpoch == privacyEpoch else { return }
         let command: String
         if filtered.indices.contains(selectedIndex) {
             command = filtered[selectedIndex].text

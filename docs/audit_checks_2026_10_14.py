@@ -105,14 +105,17 @@ print("CHECKPOINT_DIRECTORY=\(project.checkpointDirectory!)")
         store_sources.append(destination)
     store_sources.extend(ROOT / "Notchy" / name for name in (
         "StoredCommand.swift", "StaleFilePruner.swift", "ShellSafety.swift", "BoundedFileIO.swift", "CommandRetention.swift",
+        "PrivacyPreferences.swift", "PrivacyDataDeletion.swift", "AutocompleteEngine.swift", "AutocompleteRanker.swift",
     ))
     print(run_swift(stores, store_sources, r'''
 import Foundation
-let commands = CommandStore.shared
+let privacy = PrivacyPreferences(initial: .init(terminalOutput: true, commands: true, zshImport: true))
+let root = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+let commands = CommandStore(baseDir: root.appendingPathComponent("commands"), historyURL: root.appendingPathComponent("home/.zsh_history"), privacy: privacy)
 commands.importHistoryIfNeeded(for: "/fixture")
 let count = await commands.commands(for: "/fixture").count
 print("SEEDED_COMMANDS=\(count); DECLARED_CAP=500")
-let manager = SessionHistoryManager.shared
+let manager = SessionHistoryManager(baseDir: root.appendingPathComponent("history"), privacy: privacy)
 let id = UUID()
 let bytes = 6 * 1024 * 1024
 manager.appendData(Data(repeating: 65, count: bytes), for: id)
@@ -120,6 +123,24 @@ manager.flushSync()
 let log = manager.logPath(for: id)
 let size = ((try? FileManager.default.attributesOfItem(atPath: log.path)[.size]) as? NSNumber)?.intValue ?? 0
 print("NO_NEWLINE_LOG_BYTES=\(size); DECLARED_CAP=5242880")
+let privateDefaults = PrivacyPreferences()
+precondition(privateDefaults.snapshot.values == .init())
+let externalHistory = root.appendingPathComponent("home/.zsh_history")
+let externalBytes = try Data(contentsOf: externalHistory)
+let autocomplete = AutocompleteEngine(store: commands, privacy: privacy)
+_ = await autocomplete.suggestions(for: "printf", in: "/fixture")
+try await PrivacyDataDeletion.eraseHistoryAndCommands(privacy: privacy, history: manager, commands: commands, autocomplete: autocomplete)
+commands.recordCommand("must not return", in: "/fixture")
+commands.importHistoryIfNeeded(for: "/fixture")
+manager.appendData(Data("must not return".utf8), for: id)
+commands.flushSync()
+manager.flushSync()
+let files = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("commands").path)
+let remainingCache = await autocomplete.cachedCommandCount
+precondition(files.isEmpty && !FileManager.default.fileExists(atPath: log.path) && remainingCache == 0)
+let preservedBytes = try Data(contentsOf: externalHistory)
+precondition(preservedBytes == externalBytes)
+print("PRIVACY_ERASE_STAYS_DISABLED=true; CACHE_EMPTY=true; ZSH_SOURCE_PRESERVED=true")
 ''').strip())
 
     runner = work / "runner"

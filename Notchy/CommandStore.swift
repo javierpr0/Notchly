@@ -7,6 +7,10 @@ nonisolated final class CommandStore: @unchecked Sendable {
     static let shared = CommandStore()
     private static let maxCachedDirectories = 32
     private static let maxCachedBytes = 8 * 1024 * 1024
+    private let privacy: PrivacyPreferences
+    private var privacyEpoch: UUID
+    private var privacyObserver: NSObjectProtocol?
+    private let historyReader: (URL) throws -> Data
     private let fileReader: (URL) throws -> Data
     private let baseDir: URL
     private let historyURL: URL
@@ -22,10 +26,21 @@ nonisolated final class CommandStore: @unchecked Sendable {
 
     init(baseDir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".notchly/commands"),
          historyURL: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".zsh_history"),
+         privacy: PrivacyPreferences = .shared,
+         historyReader: @escaping (URL) throws -> Data = {
+             try BoundedFileIO.read(at: $0, maxBytes: CommandRetention.maxHistoryBytes, tail: true, discardLeadingLine: true)
+         },
          fileReader: @escaping (URL) throws -> Data = { try BoundedFileIO.read(at: $0, maxBytes: CommandRetention.maxFileBytes, privateFile: true) }) {
         self.baseDir = baseDir
         self.historyURL = historyURL
         self.fileReader = fileReader
+        self.historyReader = historyReader
+        self.privacy = privacy
+        self.privacyEpoch = privacy.snapshot.commandEpoch
+        privacyObserver = NotificationCenter.default.addObserver(forName: .notchlyPrivacyChanged, object: privacy, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.queue.async { self.synchronizePrivacy() }
+        }
         queue.async { [self] in
             storageReady = (try? BoundedFileIO.prepareDirectory(baseDir)) != nil
             guard storageReady else { return }
@@ -39,15 +54,20 @@ nonisolated final class CommandStore: @unchecked Sendable {
     deinit {
         saveTimer?.cancel()
         if let token = terminateObserver { NotificationCenter.default.removeObserver(token) }
+        if let token = privacyObserver { NotificationCenter.default.removeObserver(token) }
     }
 
     func flushSync() { queue.sync { drainPendingSaves() } }
 
     func commands(for directory: String) async -> [StoredCommand] {
+        let epoch = privacy.snapshot.commandEpoch
         return await withCheckedContinuation { continuation in
             queue.async {
+                self.synchronizePrivacy()
+                guard epoch == self.privacyEpoch, !self.privacy.snapshot.isErasing else { continuation.resume(returning: []); return }
                 let directory = URL(fileURLWithPath: directory).standardizedFileURL.path
-                continuation.resume(returning: self.file(for: directory).commands)
+                let commands = self.file(for: directory).commands
+                continuation.resume(returning: self.privacy.snapshot.commandEpoch == epoch ? commands : [])
             }
         }
     }
@@ -55,16 +75,22 @@ nonisolated final class CommandStore: @unchecked Sendable {
     func prefetch(_ directory: String) {
         queue.async { [weak self] in
             let directory = URL(fileURLWithPath: directory).standardizedFileURL.path
-            _ = self?.file(for: directory)
+            self?.synchronizePrivacy()
+            guard let self, !self.privacy.snapshot.isErasing else { return }
+            _ = self.file(for: directory)
         }
     }
 
     func recordCommand(_ command: String, in directory: String) {
-        guard CommandRetention.accepts(command) else { return }
+        let policy = privacy.snapshot
+        guard policy.values.commands, CommandRetention.accepts(command) else { return }
         queue.async { [weak self] in
             guard let self else { return }
+            self.synchronizePrivacy()
+            guard policy.commandEpoch == self.privacyEpoch else { return }
             let directory = URL(fileURLWithPath: directory).standardizedFileURL.path
             var file = self.file(for: directory)
+            guard self.privacy.snapshot.commandEpoch == policy.commandEpoch else { return }
             if let index = file.commands.firstIndex(where: { $0.text == command }) {
                 if file.commands[index].count < Int.max { file.commands[index].count += 1 }
                 file.commands[index].lastUsed = Date()
@@ -78,10 +104,14 @@ nonisolated final class CommandStore: @unchecked Sendable {
     }
 
     func deleteCommand(_ command: String, in directory: String) {
+        let epoch = privacy.snapshot.commandEpoch
         queue.async { [weak self] in
             guard let self else { return }
             let directory = URL(fileURLWithPath: directory).standardizedFileURL.path
+            self.synchronizePrivacy()
+            guard epoch == self.privacyEpoch else { return }
             var file = self.file(for: directory)
+            guard self.privacy.snapshot.commandEpoch == epoch else { return }
             file.commands.removeAll { $0.text == command }
             self.updateCache(directory: directory, file: file)
             self.scheduleSave(file, for: directory)
@@ -89,16 +119,21 @@ nonisolated final class CommandStore: @unchecked Sendable {
     }
 
     func importHistoryIfNeeded(for directory: String) {
+        let policy = privacy.snapshot
+        guard policy.values.zshImport else { return }
         queue.async { [weak self] in
             guard let self else { return }
+            self.synchronizePrivacy()
+            guard policy.commandEpoch == self.privacyEpoch else { return }
             let directory = URL(fileURLWithPath: directory).standardizedFileURL.path
             var file = self.file(for: directory)
             guard file.seededRunID != self.runID else { return }
             if self.zshHistory == nil {
-                let data = (try? BoundedFileIO.read(at: self.historyURL, maxBytes: CommandRetention.maxHistoryBytes,
-                                                   tail: true, discardLeadingLine: true)) ?? Data()
+                let data = (try? self.historyReader(self.historyURL)) ?? Data()
+                guard self.privacy.snapshot.commandEpoch == policy.commandEpoch else { return }
                 self.zshHistory = CommandRetention.history(data)
             }
+            guard self.privacy.snapshot.commandEpoch == policy.commandEpoch else { return }
             var seen = Set(file.commands.map(\.text))
             let wasEmpty = file.commands.isEmpty
             for command in self.zshHistory ?? [] where seen.insert(command.text).inserted {
@@ -118,16 +153,20 @@ nonisolated final class CommandStore: @unchecked Sendable {
 
     private func file(for directory: String) -> CommandFile {
         guard storageReady else { return CommandFile(commands: []) }
+        let epoch = privacyEpoch
         if let cached = cache[directory] { touchCache(directory); return cached }
         if let pending = pendingSaves[directory] { updateCache(directory: directory, file: pending); return pending }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let loaded = (try? fileReader(filePath(for: directory)))
             .flatMap { try? decoder.decode(CommandFile.self, from: $0) }
+        guard privacy.snapshot.commandEpoch == epoch else { return CommandFile(commands: []) }
         var file = loaded ?? CommandFile(commands: [])
         file.commands = CommandRetention.limit(file.commands)
         updateCache(directory: directory, file: file)
-        if let loaded, loaded.commands != file.commands { scheduleSave(file, for: directory) }
+        if let loaded, loaded.commands != file.commands, privacy.snapshot.values.commands || privacy.snapshot.values.zshImport {
+            scheduleSave(file, for: directory)
+        }
         return file
     }
 
@@ -145,6 +184,7 @@ nonisolated final class CommandStore: @unchecked Sendable {
     }
 
     private func scheduleSave(_ file: CommandFile, for directory: String) {
+        guard privacy.snapshot.commandEpoch == privacyEpoch else { return }
         if pendingSaves[directory] == nil, pendingSaves.count >= Self.maxCachedDirectories,
            let oldest = pendingSaves.keys.sorted().first, let snapshot = pendingSaves.removeValue(forKey: oldest) {
             save(snapshot, for: oldest)
@@ -170,11 +210,13 @@ nonisolated final class CommandStore: @unchecked Sendable {
     }
 
     private func save(_ file: CommandFile, for directory: String) {
+        guard privacy.snapshot.commandEpoch == privacyEpoch else { return }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         var bounded = file
         bounded.commands = CommandRetention.trim(file.commands)
         guard let data = try? encoder.encode(bounded), data.count <= CommandRetention.maxFileBytes else { return }
+        guard privacy.snapshot.commandEpoch == privacyEpoch else { return }
         try? BoundedFileIO.writePrivate(data, to: filePath(for: directory))
     }
 
@@ -184,13 +226,39 @@ nonisolated final class CommandStore: @unchecked Sendable {
         return baseDir.appendingPathComponent(digest.map { String(format: "%02x", $0) }.joined() + ".json")
     }
 
+    private func synchronizePrivacy() {
+        let epoch = privacy.snapshot.commandEpoch
+        guard epoch != privacyEpoch else { return }
+        discardCachedData()
+        privacyEpoch = epoch
+    }
+
+    private func discardCachedData() {
+        saveTimer?.cancel()
+        saveTimer = nil
+        pendingSaves.removeAll()
+        cache.removeAll()
+        cacheAccessOrder.removeAll()
+        zshHistory = nil
+    }
+
+    func eraseStoredData() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            queue.async {
+                self.discardCachedData()
+                self.privacyEpoch = self.privacy.snapshot.commandEpoch
+                continuation.resume(with: Result { try PrivacyDataDeletion.erase(in: self.baseDir, scope: .commands) })
+            }
+        }
+    }
+
     private func weight(_ file: CommandFile) -> Int {
         file.commands.reduce(0) { $0 + $1.text.utf8.count + 64 }
     }
 
     func cacheCounts() async -> (directories: Int, pending: Int, bytes: Int) {
         await withCheckedContinuation { continuation in
-            queue.async { continuation.resume(returning: (self.cache.count, self.pendingSaves.count, self.cache.values.reduce(0, { $0 + self.weight($1) }))) }
+            queue.async { self.synchronizePrivacy(); continuation.resume(returning: (self.cache.count, self.pendingSaves.count, self.cache.values.reduce(0, { $0 + self.weight($1) }))) }
         }
     }
 

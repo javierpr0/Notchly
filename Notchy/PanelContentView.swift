@@ -72,6 +72,7 @@ struct PanelContentView: View {
     @State private var claudeSkipPermissions = false
     @State private var selectedThemeId = TerminalManager.shared.currentThemeId
     @State private var showSettings = false
+    @State private var showPrivacySettings = false
     @State private var currentFontSize = TerminalManager.shared.fontSize
     @State private var currentFontName: String? = TerminalManager.shared.fontName
     @State private var availableMonoFonts: [String] = []
@@ -109,7 +110,7 @@ struct PanelContentView: View {
 
     private var anyDialogVisible: Bool {
         showRestoreConfirmation || showClaudeMenu || showTaskQueue || showOpenCodeMenu || showSettings
-            || sessionStore.showCommandPalette || sessionStore.filePreview != nil
+            || showPrivacySettings || sessionStore.showCommandPalette || sessionStore.filePreview != nil
     }
 
     private var foregroundOpacity: Double {
@@ -434,6 +435,10 @@ struct PanelContentView: View {
         .onChange(of: showOpenCodeMenu) {
             sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
         }
+        .sheet(isPresented: $showPrivacySettings) { PrivacyControlsView(sessionStore: sessionStore) }
+        .onChange(of: showPrivacySettings) {
+            sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
+        }
         .onChange(of: showSettings) {
             sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
         }
@@ -617,6 +622,15 @@ struct PanelContentView: View {
     @ViewBuilder
     private var settingsMenuContent: some View {
         VStack(alignment: .leading, spacing: 0) {
+            Button(L10n.shared.privacyTitle) {
+                showPrivacySettings = true
+                showSettings = false
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            Divider().padding(.vertical, 6)
+
             Text(L10n.shared.theme)
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundColor(.secondary)

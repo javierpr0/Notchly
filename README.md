@@ -64,6 +64,12 @@ The scripts require Swift/Python tests, the native terminal fixture and Debug/Re
 
 Version control and publication are handled separately. CI uses the same packager and provides the generated appcast as an artifact for manual review and commit. Developer ID signing and notarization remain separate distribution work.
 
+## History privacy
+
+Open Settings > History Privacy to control terminal output capture, command recording and zsh import independently. New installations start with all three off. Existing installations keep output and command capture; importing `~/.zsh_history` requires enabling it again.
+
+Disabling capture discards pending writes and keeps existing data. Erase history and commands clears Notchly logs, saved commands and their caches, and disables capture and import. It keeps sessions, queued prompts, recovery backups, visible terminal output and the shell's own history. Recovery backups have a separate delete action with confirmation.
+
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
@@ -158,6 +164,12 @@ bash scripts/release.sh 1.2.3
 Los scripts exigen tests Swift/Python, el fixture nativo del terminal y builds Debug/Release antes de empaquetar. Se verifican la versión del bundle, la firma ad-hoc, la copia temporal y el DMG. El resultado queda en `build-release/Notchly.dmg`; el segundo argumento opcional permite otro directorio de build. El DMG anterior se sustituye solo cuando la imagen nueva pasa la verificación.
 
 El versionado y la publicación se gestionan por separado. CI usa el mismo empaquetador y entrega el appcast generado como artefacto para revisión y commit manual. La firma Developer ID y notarización siguen como trabajo de distribución aparte.
+
+## Privacidad del historial
+
+Abre Ajustes > Privacidad del historial para controlar por separado la captura de salida del terminal, el registro de comandos y la importación de zsh. En instalaciones nuevas los tres controles empiezan desactivados. Al actualizar se conserva la captura de salida y comandos; importar `~/.zsh_history` requiere activarlo otra vez.
+
+Desactivar descarta las escrituras pendientes y conserva los datos anteriores. Borrar historial y comandos elimina logs, comandos y sus cachés de Notchly, y desactiva captura e importación. Conserva sesiones, prompts de la cola, respaldos, salida visible del terminal y el historial propio del shell. Los respaldos de recuperación tienen una acción de borrado separada con confirmación.
 
 ## Atajos de teclado
 

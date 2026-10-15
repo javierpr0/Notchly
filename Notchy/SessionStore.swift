@@ -158,6 +158,7 @@ class SessionStore {
     init() {
         requestNotificationPermission()
         Task {
+            await PrivacyPreferences.shared.initializeIfNeeded()
             await restoreSessions()
             isRestoringSessions = false
             if sessions.isEmpty { createQuickSession() }
@@ -360,6 +361,11 @@ class SessionStore {
             sessions = restored + requested
             activeSessionId = selected ?? loaded.activeSessionId ?? sessions.first?.id
         }
+    }
+
+    func eraseRecoveryBackups() async throws {
+        try await sessionFiles.eraseRecoveryBackups()
+        queueRecoveryBackupURL = nil
     }
 
     func saveSessions(terminating: Bool = false) {

@@ -52,8 +52,9 @@ for size in [1, 10, 50] {
 
 records_program = '''import Foundation
 let root = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+let privacy = PrivacyPreferences(initial: .init(terminalOutput: true, commands: true, zshImport: true))
 for size in [1000, 10000] {
-    let store = CommandStore(baseDir: root.appendingPathComponent("commands-\\(size)"), historyURL: root.appendingPathComponent("missing-history"))
+    let store = CommandStore(baseDir: root.appendingPathComponent("commands-\\(size)"), historyURL: root.appendingPathComponent("missing-history"), privacy: privacy)
     let start = ProcessInfo.processInfo.systemUptime
     for index in 0..<size { store.recordCommand("fixture \\(index)", in: "/fixture") }
     let commands = await store.commands(for: "/fixture")
@@ -63,7 +64,7 @@ for size in [1000, 10000] {
     print("{\\"check\\":\\"commands\\",\\"operations\\":\\(size),\\"retained\\":\\(commands.count),\\"cache_bytes\\":\\(counts.bytes),\\"elapsed_ms\\":\\((ProcessInfo.processInfo.systemUptime - start) * 1000)}")
 }
 for size in [1000, 10000] {
-    let manager = SessionHistoryManager(baseDir: root.appendingPathComponent("history-\\(size)"))
+    let manager = SessionHistoryManager(baseDir: root.appendingPathComponent("history-\\(size)"), privacy: privacy)
     let pane = UUID()
     let start = ProcessInfo.processInfo.systemUptime
     let bytes = Data(repeating: 65, count: 1024)
@@ -92,5 +93,5 @@ with tempfile.TemporaryDirectory(prefix="notchly-performance-") as temporary:
     results["after"] += probe(root / "after-menu", [ROOT / "Notchy/CheckpointManager.swift", ROOT / "Notchy/ProcessRunner.swift", ROOT / "Notchy/BoundedFileIO.swift"],
         menu_program.replace("PROBE_MENU", '_ = manager.availability(for: (0..<size).map { _ in CheckpointProject(id: UUID(), name: "project", directory: root.path) })'))
     results["after"] += probe(root / "storage", [ROOT / "Notchy" / name for name in
-        ["StoredCommand.swift", "CommandStore.swift", "SessionHistoryManager.swift", "StaleFilePruner.swift", "ShellSafety.swift", "CommandRetention.swift", "BoundedFileIO.swift"]], records_program)
+        ["StoredCommand.swift", "CommandStore.swift", "SessionHistoryManager.swift", "StaleFilePruner.swift", "ShellSafety.swift", "CommandRetention.swift", "BoundedFileIO.swift", "PrivacyPreferences.swift", "PrivacyDataDeletion.swift", "AutocompleteEngine.swift", "AutocompleteRanker.swift"]], records_program)
     print(json.dumps(results, indent=2))

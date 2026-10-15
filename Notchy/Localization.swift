@@ -50,6 +50,22 @@ final class L10n {
 
     var unpinPanel: String { isSpanish ? "Desanclar panel" : "Unpin panel" }
     var pinPanelOpen: String { isSpanish ? "Anclar panel" : "Pin panel open" }
+    var privacyTitle: String { isSpanish ? "Privacidad del historial" : "History Privacy" }
+    var privacyOutput: String { isSpanish ? "Guardar salida del terminal" : "Save terminal output" }
+    var privacyCommands: String { isSpanish ? "Recordar comandos ejecutados" : "Remember executed commands" }
+    var privacyZsh: String { isSpanish ? "Importar ~/.zsh_history" : "Import ~/.zsh_history" }
+    var privacyCaptureHint: String { isSpanish ? "Desactivar detiene la captura y descarta escrituras pendientes. Los datos anteriores se conservan hasta borrarlos. Importar zsh copia comandos a las carpetas usadas en Notchly y puede incluir información sensible." : "Disabling capture discards pending writes. Existing data is kept until you erase it. Importing zsh copies commands to folders used in Notchly and may include sensitive information." }
+    var privacyEraseHistory: String { isSpanish ? "Borrar historial y comandos…" : "Erase history and commands…" }
+    var privacyEraseHistoryHint: String { isSpanish ? "Elimina logs y comandos guardados por Notchly, vacía sus cachés y desactiva los tres controles. Conserva sesiones, tareas de la cola, respaldos, salida visible del terminal y ~/.zsh_history." : "Deletes Notchly logs and saved commands, clears their caches and disables all three controls. Keeps sessions, queued tasks, recovery backups, visible terminal output and ~/.zsh_history." }
+    var privacyEraseBackups: String { isSpanish ? "Borrar respaldos de recuperación…" : "Erase recovery backups…" }
+    var privacyEraseBackupsHint: String { isSpanish ? "Los respaldos pueden contener prompts y datos recuperables. Se conservan hasta que confirmes su borrado por separado." : "Backups may contain prompts and recoverable data. They are kept until you separately confirm deletion." }
+    var privacyEraseBackupsConfirmation: String { isSpanish ? "Se eliminarán los respaldos de sesiones dañadas y de recuperación de colas de Notchly. Las sesiones y tareas actuales se conservarán." : "Delete Notchly corrupt-session and queue recovery backups. Current sessions and tasks will be kept." }
+    var privacyDelete: String { isSpanish ? "Borrar" : "Delete" }
+    var privacyClose: String { isSpanish ? "Cerrar" : "Close" }
+    var privacyHistoryErased: String { isSpanish ? "Historial y comandos borrados. Captura e importación desactivadas." : "History and commands erased. Capture and import disabled." }
+    var privacyBackupsErased: String { isSpanish ? "Respaldos de recuperación borrados." : "Recovery backups erased." }
+    var privacyEraseFailed: String { isSpanish ? "No se pudieron borrar todos los archivos. Revisa los permisos e inténtalo de nuevo." : "Some files could not be deleted. Check permissions and try again." }
+
     var settings: String { isSpanish ? "Ajustes" : "Settings" }
     var queueNeedsAgent: String { isSpanish ? "Inicia Claude u OpenCode desde Notchly para usar la cola." : "Start Claude or OpenCode from Notchly to use the queue." }
 

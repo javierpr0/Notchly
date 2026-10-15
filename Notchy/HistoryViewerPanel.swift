@@ -1,6 +1,7 @@
 import AppKit
 
 class HistoryViewerPanel: NSPanel {
+    private var privacyObserver: NSObjectProtocol?
     private let scrollView: NSScrollView
     private let textView: NSTextView
 
@@ -42,8 +43,14 @@ class HistoryViewerPanel: NSPanel {
 
         // The read + ANSI strip runs off-main; fill the view when it lands so
         // opening history on a large log never blocks the UI.
+        let epoch = PrivacyPreferences.shared.snapshot.historyEpoch
+        privacyObserver = NotificationCenter.default.addObserver(forName: .notchlyPrivacyChanged, object: PrivacyPreferences.shared, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if PrivacyPreferences.shared.snapshot.historyEpoch != epoch { self?.textView.string = L10n.shared.noHistory }
+            }
+        }
         SessionHistoryManager.shared.readHistoryAsync(for: paneIds) { [weak self] content in
-            guard let self else { return }
+            guard let self, PrivacyPreferences.shared.snapshot.historyEpoch == epoch else { return }
             if content.isEmpty {
                 self.textView.string = L10n.shared.noHistory
             } else {
@@ -51,5 +58,9 @@ class HistoryViewerPanel: NSPanel {
                 self.textView.scrollToEndOfDocument(nil)
             }
         }
+    }
+
+    deinit {
+        if let token = privacyObserver { NotificationCenter.default.removeObserver(token) }
     }
 }

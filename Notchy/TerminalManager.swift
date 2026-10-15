@@ -164,6 +164,8 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     private var commandStoreDirectory: String?
     private var ghostView: GhostTextView?
     private var currentGhostSuggestion: String?
+    private var ghostPrivacyEpoch: UUID?
+    private var privacyObserver: NSObjectProtocol?
     private static let promptCharacters: Set<Character> = ["$", "%", ">"]
 
     private var mouseUpMonitor: Any?
@@ -174,6 +176,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         installSecurityDelegate()
+        observePrivacyChanges()
         registerForDraggedTypes([.fileURL])
         installArrowKeyMonitor()
         installClickMonitor()
@@ -209,12 +212,25 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     required init?(coder: NSCoder) {
         super.init(coder: coder)
         installSecurityDelegate()
+        observePrivacyChanges()
         registerForDraggedTypes([.fileURL])
         installArrowKeyMonitor()
         installClickMonitor()
         installRightClickMonitor()
         installMouseUpMonitor()
         installScrollMonitor()
+    }
+
+    private func observePrivacyChanges() {
+        privacyObserver = NotificationCenter.default.addObserver(forName: .notchlyPrivacyChanged, object: PrivacyPreferences.shared, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.clearGhostText()
+                if PrivacyPreferences.shared.snapshot.values.zshImport, let dir = self.commandStoreDirectory {
+                    CommandStore.shared.importHistoryIfNeeded(for: dir)
+                }
+            }
+        }
     }
 
     private func installSecurityDelegate() {
@@ -233,6 +249,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     }
 
     deinit {
+        if let token = privacyObserver { NotificationCenter.default.removeObserver(token) }
         agentReadinessTimer?.invalidate()
         statusDebounceTimer?.invalidate()
         statusDebounceTimer = nil
@@ -598,9 +615,11 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
             return
         }
 
+        let epoch = PrivacyPreferences.shared.snapshot.commandEpoch
         Task { [weak self] in
             let best = await AutocompleteEngine.shared.suggestions(for: input, in: dir).first
-            guard let self, !self.directoryUpdates.hasPending, self.lastPromptInput == input, self.currentWorkingDir == dir,
+            guard let self, PrivacyPreferences.shared.snapshot.commandEpoch == epoch,
+                  !self.directoryUpdates.hasPending, self.lastPromptInput == input, self.currentWorkingDir == dir,
                   let paneId = self.sessionId, TerminalManager.shared.terminals[paneId] === self else { return }
             guard let best else {
                 self.clearGhostText()
@@ -630,6 +649,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         }
 
         currentGhostSuggestion = command
+        ghostPrivacyEpoch = PrivacyPreferences.shared.snapshot.commandEpoch
         gv.font = font ?? NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
         gv.ghostText = remaining
 
@@ -676,12 +696,14 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
 
     private func clearGhostText() {
         currentGhostSuggestion = nil
+        ghostPrivacyEpoch = nil
         lastPromptInput = ""
         ghostView?.ghostText = ""
     }
 
     private func acceptGhostSuggestion() {
-        guard let command = currentGhostSuggestion,
+        guard ghostPrivacyEpoch == PrivacyPreferences.shared.snapshot.commandEpoch,
+              let command = currentGhostSuggestion,
               let input = lastPromptInput.nilIfEmpty else {
             clearGhostText()
             return

@@ -21,6 +21,11 @@ nonisolated final class AutocompleteRanker {
     private var lowercasedCache: [String: String] = [:]
     var cachedCommandCount: Int { lowercasedCache.count }
 
+    func clearCache() {
+        lowercasedCache.removeAll()
+        cachedBytes = 0
+    }
+
     private func lowercased(_ source: String) -> String {
         if let cached = lowercasedCache[source] { return cached }
         let lower = source.lowercased()

@@ -32,6 +32,9 @@
 		BF0000360000000000000036 /* SessionFileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000260000000000000026 /* SessionFileStore.swift */; };
 		BF0000370000000000000037 /* PreviewFileLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000270000000000000027 /* PreviewFileLoader.swift */; };
 		BF0000380000000000000038 /* TerminalLinkPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000280000000000000028 /* TerminalLinkPolicy.swift */; };
+		BF0000390000000000000039 /* PrivacyPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000290000000000000029 /* PrivacyPreferences.swift */; };
+		BF0000400000000000000040 /* PrivacyDataDeletion.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000300000000000000030 /* PrivacyDataDeletion.swift */; };
+		BF00003A000000000000003A /* AutocompleteEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF00002A000000000000002A /* AutocompleteEngine.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -60,6 +63,9 @@
 		BF0000260000000000000026 /* SessionFileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SessionFileStore.swift; path = Notchy/SessionFileStore.swift; sourceTree = SOURCE_ROOT; };
 		BF0000270000000000000027 /* PreviewFileLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PreviewFileLoader.swift; path = Notchy/PreviewFileLoader.swift; sourceTree = SOURCE_ROOT; };
 		BF0000280000000000000028 /* TerminalLinkPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TerminalLinkPolicy.swift; path = Notchy/TerminalLinkPolicy.swift; sourceTree = SOURCE_ROOT; };
+		BF0000290000000000000029 /* PrivacyPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PrivacyPreferences.swift; path = Notchy/PrivacyPreferences.swift; sourceTree = SOURCE_ROOT; };
+		BF0000300000000000000030 /* PrivacyDataDeletion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PrivacyDataDeletion.swift; path = Notchy/PrivacyDataDeletion.swift; sourceTree = SOURCE_ROOT; };
+		BF00002A000000000000002A /* AutocompleteEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AutocompleteEngine.swift; path = Notchy/AutocompleteEngine.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -145,6 +151,9 @@
 				BF0000260000000000000026 /* SessionFileStore.swift */,
 				BF0000270000000000000027 /* PreviewFileLoader.swift */,
 				BF0000280000000000000028 /* TerminalLinkPolicy.swift */,
+				BF0000300000000000000030 /* PrivacyDataDeletion.swift */,
+				BF0000290000000000000029 /* PrivacyPreferences.swift */,
+				BF00002A000000000000002A /* AutocompleteEngine.swift */,
 				BE0000100000000000000010 /* AgentQueuePolicy.swift */,
 			);
 			name = "Tested Sources";
@@ -282,6 +291,9 @@
 				BF0000360000000000000036 /* SessionFileStore.swift in Sources */,
 				BF0000370000000000000037 /* PreviewFileLoader.swift in Sources */,
 				BF0000380000000000000038 /* TerminalLinkPolicy.swift in Sources */,
+				BF0000400000000000000040 /* PrivacyDataDeletion.swift in Sources */,
+				BF0000390000000000000039 /* PrivacyPreferences.swift in Sources */,
+				BF00003A000000000000003A /* AutocompleteEngine.swift in Sources */,
 				BE00001F000000000000001F /* AgentQueuePolicy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

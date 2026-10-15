@@ -8,6 +8,9 @@ nonisolated final class SessionHistoryManager: @unchecked Sendable {
     static let maxFileSize = 5 * 1024 * 1024
     static let keepSize = 3 * 1024 * 1024
     private static let maxOpenHandles = 8
+    private let privacy: PrivacyPreferences
+    private var privacyEpoch: UUID
+    private var privacyObserver: NSObjectProtocol?
     private let baseDir: URL
     private let queue = DispatchQueue(label: "com.notchly.SessionHistory")
     private let queueKey = DispatchSpecificKey<Bool>()
@@ -20,8 +23,15 @@ nonisolated final class SessionHistoryManager: @unchecked Sendable {
     private var openHandles: [UUID: FileHandle] = [:]
     private var handleAccessOrder: [UUID] = []
 
-    init(baseDir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".notchly/history")) {
+    init(baseDir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".notchly/history"),
+         privacy: PrivacyPreferences = .shared) {
         self.baseDir = baseDir
+        self.privacy = privacy
+        self.privacyEpoch = privacy.snapshot.historyEpoch
+        privacyObserver = NotificationCenter.default.addObserver(forName: .notchlyPrivacyChanged, object: privacy, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.queue.async { self.synchronizePrivacy() }
+        }
         queue.setSpecific(key: queueKey, value: true)
         queue.async { try? BoundedFileIO.prepareDirectory(baseDir) }
         terminateObserver = NotificationCenter.default.addObserver(
@@ -32,14 +42,18 @@ nonisolated final class SessionHistoryManager: @unchecked Sendable {
     deinit {
         flushSync()
         if let token = terminateObserver { NotificationCenter.default.removeObserver(token) }
+        if let token = privacyObserver { NotificationCenter.default.removeObserver(token) }
     }
 
     func logPath(for sessionId: UUID) -> URL { baseDir.appendingPathComponent("\(sessionId.uuidString).log") }
 
     func appendData(_ data: Data, for sessionId: UUID) {
-        guard !data.isEmpty else { return }
+        let policy = privacy.snapshot
+        guard policy.values.terminalOutput, !data.isEmpty else { return }
         let chunk = data.count > Self.maxFileSize ? BoundedFileIO.cleanTail(data, maxBytes: Self.keepSize) : data
         queue.async { [self] in
+            synchronizePrivacy()
+            guard policy.historyEpoch == privacyEpoch else { return }
             if pendingWrites[sessionId] == nil {
                 if pendingWrites.count >= Self.maxOpenHandles, let oldest = pendingWrites.keys.first {
                     flushPending(for: oldest)
@@ -56,6 +70,7 @@ nonisolated final class SessionHistoryManager: @unchecked Sendable {
     }
 
     private func flushPending(for sessionId: UUID) {
+        synchronizePrivacy()
         guard let pending = pendingWrites.removeValue(forKey: sessionId) else { return }
         pending.timer.cancel()
         let path = logPath(for: sessionId)
@@ -82,7 +97,10 @@ nonisolated final class SessionHistoryManager: @unchecked Sendable {
     }
 
     func readHistoryAsync(for paneIds: [UUID], completion: @escaping (String) -> Void) {
+        let epoch = privacy.snapshot.historyEpoch
         queue.async { [self] in
+            synchronizePrivacy()
+            guard epoch == privacyEpoch, !privacy.snapshot.isErasing else { DispatchQueue.main.async { completion("") }; return }
             var parts: [String] = []
             for paneId in paneIds {
                 flushPending(for: paneId)
@@ -91,7 +109,7 @@ nonisolated final class SessionHistoryManager: @unchecked Sendable {
                 if !stripped.isEmpty { parts.append(stripped) }
             }
             let joined = parts.joined(separator: "\n────────\n")
-            DispatchQueue.main.async { completion(joined) }
+            DispatchQueue.main.async { completion(self.privacy.snapshot.historyEpoch == epoch ? joined : "") }
         }
     }
 
@@ -133,6 +151,29 @@ nonisolated final class SessionHistoryManager: @unchecked Sendable {
         return handle
     }
 
+    private func synchronizePrivacy() {
+        let epoch = privacy.snapshot.historyEpoch
+        guard epoch != privacyEpoch else { return }
+        discardPendingData()
+        privacyEpoch = epoch
+    }
+
+    private func discardPendingData() {
+        for pending in pendingWrites.values { pending.timer.cancel() }
+        pendingWrites.removeAll()
+        for id in Array(openHandles.keys) { closeHandle(for: id) }
+    }
+
+    func eraseStoredData() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            queue.async {
+                self.discardPendingData()
+                self.privacyEpoch = self.privacy.snapshot.historyEpoch
+                continuation.resume(with: Result { try PrivacyDataDeletion.erase(in: self.baseDir, scope: .history) })
+            }
+        }
+    }
+
     private func touchHandle(_ sessionId: UUID) {
         handleAccessOrder.removeAll { $0 == sessionId }
         handleAccessOrder.append(sessionId)
@@ -145,7 +186,7 @@ nonisolated final class SessionHistoryManager: @unchecked Sendable {
 
     func cacheCounts() async -> (handles: Int, pending: Int) {
         await withCheckedContinuation { continuation in
-            queue.async { continuation.resume(returning: (self.openHandles.count, self.pendingWrites.count)) }
+            queue.async { self.synchronizePrivacy(); continuation.resume(returning: (self.openHandles.count, self.pendingWrites.count)) }
         }
     }
 

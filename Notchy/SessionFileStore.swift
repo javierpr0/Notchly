@@ -52,6 +52,16 @@ nonisolated final class SessionFileStore: @unchecked Sendable {
         lock.unlock()
     }
 
+    func eraseRecoveryBackups() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            queue.async {
+                continuation.resume(with: Result {
+                    try PrivacyDataDeletion.erase(in: self.url.deletingLastPathComponent(), scope: .recoveryBackups)
+                })
+            }
+        }
+    }
+
     func flushSync() { queue.sync {} }
 
     private func drain(_ id: UUID) {

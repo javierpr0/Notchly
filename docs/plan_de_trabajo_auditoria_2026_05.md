@@ -245,7 +245,8 @@ Prioridad alta antes de distribuir: `scripts/release.sh` conserva commit automá
 
 - [x] Alta antes de release: alinear los scripts locales con CI; probar con ejecutores simulados que un fallo de test/build/firma bloquea el empaquetado y que no se invocan commit, push, rebase o borrado de tags/releases.
 - [ ] Alta antes de release: verificar CI hospedado y reglas de rama sobre el commit subido; firma Developer ID, notarización y prueba de actualización Sparkle con app/feed de ensayo. Depende de identidad y configuración de distribución. Esta revisión no comprueba configuración remota ni certificados.
-- [ ] Media: acordar controles de captura de historial, importación de zsh y borrado de datos. Preservar respaldos de recuperación hasta confirmar su eliminación. FDA sigue siendo opcional; evaluar pedirlo solo cuando una operación lo requiera.
+- [x] Media: controles de captura de historial, importación de zsh y borrado de datos, confirmados e implementados en la novena tanda. Respaldos con borrado separado y confirmación.
+- [ ] Media: FDA sigue siendo opcional; evaluar pedirlo solo cuando una operación lo requiera.
 - [ ] Media: medir apertura fría/caliente, latencias de menú/paleta, CPU, RSS y repaints con panel oculto/visible y salida sostenida; verificar visualmente el contenido al reabrir. Corregir únicamente regresiones demostradas.
 - [ ] Baja: conciliar el checkbox antiguo de symlinks del menú con las protecciones ya implementadas; no asumir un nuevo bypass. Mantener refactors de constantes y microoptimización de fuzzy match detrás de evidencia de coste.
 
@@ -271,3 +272,30 @@ El usuario autoriza alinear los scripts locales con CI, eliminar operaciones Git
 - [x] Revisar seguridad, diff y documentación; verificar identidad para el commit autorizado, sin push ni releases.
 
 Resultado de la octava tanda: 252 tests Swift y 24 Python, fixture nativo, builds Debug/Release y build con versión explícita pasan. El empaquetador compartido firma y verifica bundle/copia/DMG sin supresión de errores. Doce fallos inyectados preservan el artefacto anterior y limpian staging; Git/gh ausentes en ambas entradas locales. DMG real de prueba 0.33.1 montado en modo de solo lectura, firma estricta y metadatos correctos; desmontado sin lanzar ni instalar la app. Actionlint 1.7.12, sintaxis Bash y diff correctos, sin nuevos warnings ni coincidencias de secretos sobre 79 archivos. Sin nuevas consultas de datos. README actualizado. Commit local autorizado, sin push ni publicación.
+
+
+### Novena tanda autorizada: privacidad del historial
+
+El usuario autoriza controles para historial, importación de zsh y borrado, con tests/build y un commit local. Opciones presentadas: tres controles independientes; instalaciones nuevas con captura e importación desactivadas; instalaciones existentes conservan captura de salida y comandos, pero zsh requiere consentimiento nuevo. El usuario confirmó estos valores y el alcance del borrado durante la implementación. Desactivar captura conserva datos previos; borrar historial y comandos desactiva los tres controles, invalida lectores y cancela buffers antes de eliminar archivos. Sesiones, colas, configuración y el historial externo del shell quedan conservados. Respaldos de recuperación requieren una acción separada y confirmación explícita dentro de la app. No se borrarán datos personales durante la verificación.
+
+- [x] Preferencias persistentes e independientes, migración sin importar zsh antes del consentimiento y sin I/O bloqueante en MainActor.
+- [x] Probar captura desactivada, importación explícita, cambios de preferencias con trabajo pendiente, escrituras diferidas y resultados obsoletos.
+- [x] Borrar historial/comandos con workers seriales, limpiar cachés y rechazar escrituras antiguas; informar errores parciales sin afirmar éxito.
+- [x] Borrado separado de respaldos con confirmación, nombres reconocidos, sin seguir enlaces ni recorrer directorios ajenos; conservar sesiones activas y datos externos.
+- [x] Controles localizados y confirmaciones accesibles desde ajustes; invalidar paleta, ghost text y visor abiertos.
+- [x] Ejecutar tests Swift/Python, fixture nativo, builds Debug/Release, análisis automático de seguridad y revisión del diff; verificar identidad y crear el commit autorizado sin push.
+
+Criterios: toggles conservados al reiniciar; ninguna lectura de zsh con importación desactivada; un import bloqueado no publica ni persiste datos después de cambiar preferencias; después de confirmar borrado no quedan logs/comandos ni buffers que los regeneren; un callback anterior no vuelve a mostrar datos eliminados. Fixtures de symlinks/FIFO/directorios prueban que el borrado nunca elimina destinos externos ni sesiones. Sin consultas de base de datos nuevas.
+
+
+Revisión de la novena tanda: la primera verificación pasa (266 Swift y 24 Python, Debug/Release y fixture nativo), pero revela avisos nuevos al acceder al nombre de notificación desde workers. Se declara explícitamente no aislado. La revisión del diff detecta que una notificación que solo cambia historial no debe reiniciar la paleta si su token de comandos no cambió; se conserva la carga vigente. Preferencias corruptas con tipo diferente de Data también deben fallar con captura desactivada. Se añaden regresiones y se repite la verificación secuencial después de estos ajustes.
+
+
+La comparación de avisos detectó que convertir SessionStore en lazy dentro de AppDelegate añadía un aviso de concurrencia preexistente en otro contexto. Se conserva la propiedad let: la migración se espera tanto antes de montar la interfaz/preparar el pool en AppDelegate como antes de restaurar/crear sesiones en SessionStore. Así ningún directorio nuevo del pool puede confundirse con una instalación legacy durante la clasificación. La inicialización notifica cambios y renueva tokens para lectores que existan durante el arranque. Se añaden comprobaciones de caché zsh renovada, desactivar/reactivar sin resucitar buffers y borrado de un respaldo corrupto generado por la persistencia real.
+
+
+Resultado de la novena tanda: 271 tests Swift (19 nuevos) y 24 Python pasan; fixture nativo y builds Debug/Release secuenciales correctos. Sin nuevos warnings frente a las tandas anteriores. Borrado con datos temporales, errores parciales y trabajadores bloqueados cubierto; preferencias y datos personales no se utilizaron. Reproducción automática de privacidad y auditoría completa correctas. Búsqueda de secretos sobre 85 archivos sin coincidencias; no se introducen consultas de base de datos.
+
+Comparación sintética aislada contra HEAD previo, tres muestras alternadas: mediana de 10.000 comandos 1538,44 ms antes y 1572,37 ms después; 10.000 bloques de historial 53,95 ms y 58,51 ms. Se conservan los límites de 500 comandos y 5 MiB/log, sin I/O nuevo en MainActor. Son muestras de carga artificial, no una medición de latencia gráfica ni una garantía estadística. Las primeras mediciones con compilaciones simultáneas no se usan para concluir rendimiento. Evidencia: `/tmp/notchly-batch9-comparison.json`, `/tmp/notchly-batch9-complete-verification.log`, `/tmp/notchly-batch9-complete-audit.log` y `/tmp/notchly-batch9-security.json`.
+
+Diff y documentación revisados. Identidad global/efectiva y autor/committer comprobados: Eduardo Maldonado <acevedo.eduardo@outlook.com>; sin override local. Commit de la tanda autorizado por el usuario, sin push ni publicación.

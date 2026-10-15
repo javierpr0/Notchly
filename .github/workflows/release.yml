@@ -57,21 +57,8 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             build
 
-      - name: Re-sign embedded frameworks
-        run: |
-          APP_PATH="build-release/Build/Products/Release/Notchly.app"
-          codesign --force --sign - --deep --timestamp=none "$APP_PATH"
-          codesign --verify --deep --strict "$APP_PATH"
-
-      - name: Create DMG
-        run: |
-          mkdir -p dmg-staging
-          cp -R build-release/Build/Products/Release/Notchly.app dmg-staging/
-          ln -s /Applications dmg-staging/Applications
-          hdiutil create -volname "Notchly" \
-            -srcfolder dmg-staging \
-            -ov -format UDZO \
-            Notchly.dmg
+      - name: Sign, verify and package DMG
+        run: bash scripts/package-dmg.sh "build-release/Build/Products/Release/Notchly.app" "Notchly.dmg"
 
       - name: Locate Sparkle sign_update
         id: sparkle

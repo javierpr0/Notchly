@@ -243,7 +243,7 @@ Prioridad alta antes de distribuir: `scripts/release.sh` conserva commit automá
 
 #### Tandas posteriores, por prioridad
 
-- [ ] Alta antes de release: alinear los scripts locales con CI; probar con ejecutores simulados que un fallo de test/build/firma bloquea el empaquetado y que no se invocan commit, push, rebase o borrado de tags/releases.
+- [x] Alta antes de release: alinear los scripts locales con CI; probar con ejecutores simulados que un fallo de test/build/firma bloquea el empaquetado y que no se invocan commit, push, rebase o borrado de tags/releases.
 - [ ] Alta antes de release: verificar CI hospedado y reglas de rama sobre el commit subido; firma Developer ID, notarización y prueba de actualización Sparkle con app/feed de ensayo. Depende de identidad y configuración de distribución. Esta revisión no comprueba configuración remota ni certificados.
 - [ ] Media: acordar controles de captura de historial, importación de zsh y borrado de datos. Preservar respaldos de recuperación hasta confirmar su eliminación. FDA sigue siendo opcional; evaluar pedirlo solo cuando una operación lo requiera.
 - [ ] Media: medir apertura fría/caliente, latencias de menú/paleta, CPU, RSS y repaints con panel oculto/visible y salida sostenida; verificar visualmente el contenido al reabrir. Corregir únicamente regresiones demostradas.
@@ -258,3 +258,16 @@ Revisión de UI: `saveSessions()` también se llama al terminar de reordenar pes
 Ajuste de concurrencia: la comparación contra los logs de la sexta tanda detectó un nuevo warning por recapturar la referencia weak mutable de `self` en una Task. Se captura una referencia fuerte local tras el callback del writer, manteniendo débil la retención mientras espera I/O. Se repite la verificación secuencial antes del commit.
 
 Resultado de la séptima tanda: 252 tests Swift, 14 Python, fixture nativo y builds Debug/Release pasan en secuencia. Sin nuevos warnings frente a la sexta tanda. La intención se confirma en disco antes del único call site de transporte; escrituras anteriores no pueden restituir el estado pendiente. Entregas inciertas canceladas, revisión al borrador y reintento explícito. Fallos de disco pausan la cola y la reanudación manual no reactiva tareas inciertas. Compatibilidad comprobada compilando el modelo del commit anterior. Regresiones de carrera, reserva, múltiples confirmaciones, retención y capacidad con worker bloqueado cubiertas. Seguridad y diff revisados. Commit local autorizado, sin push.
+
+
+### Octava tanda autorizada: scripts locales de release
+
+El usuario autoriza alinear los scripts locales con CI, eliminar operaciones Git automáticas, propagar errores de firma, verificar tests/build y comitear cambios sólidos. `release.sh` pasa a preparación local: versión y changelog válidos, después build y DMG verificados, sin Git/gh ni publicación. `build-dmg.sh` exige versión explícita y ejecuta la verificación común antes del build con metadatos de versión. Un empaquetador compartido por CI y local firma ad-hoc, verifica bundle y copia, genera/verifica el DMG y solo entonces sustituye el artefacto final. Se conservan los archivos anteriores si falla.
+
+- [x] Regresiones aisladas: inputs malformados, force eliminado, metadatos, orden de verificación, ausencia de Git/publicación y fallos de cada etapa que impiden empaquetar/reemplazar.
+- [x] Reescribir los scripts locales como preparación determinista sin mutaciones Git ni publicación, sin omitir tests, con versiones de paquetes del lockfile.
+- [x] Compartir empaquetado con CI: firmas y verificación estricta sin supresión de errores, staging temporal y reemplazo tras verificación del DMG.
+- [x] Probar los scripts con ejecutores simulados y ejecutar tests Swift/Python, fixture nativo, builds Debug/Release y generación real de un DMG de prueba en una ruta aislada.
+- [x] Revisar seguridad, diff y documentación; verificar identidad para el commit autorizado, sin push ni releases.
+
+Resultado de la octava tanda: 252 tests Swift y 24 Python, fixture nativo, builds Debug/Release y build con versión explícita pasan. El empaquetador compartido firma y verifica bundle/copia/DMG sin supresión de errores. Doce fallos inyectados preservan el artefacto anterior y limpian staging; Git/gh ausentes en ambas entradas locales. DMG real de prueba 0.33.1 montado en modo de solo lectura, firma estricta y metadatos correctos; desmontado sin lanzar ni instalar la app. Actionlint 1.7.12, sintaxis Bash y diff correctos, sin nuevos warnings ni coincidencias de secretos sobre 79 archivos. Sin nuevas consultas de datos. README actualizado. Commit local autorizado, sin push ni publicación.

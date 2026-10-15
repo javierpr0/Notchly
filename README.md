@@ -52,6 +52,18 @@ xcodebuild -project Notchy.xcodeproj -scheme Notchy -configuration Release build
 
 Or open `Notchy.xcodeproj` in Xcode and build (Cmd+B).
 
+### Prepare a local release
+
+Add the version section and comparison link to `CHANGELOG.md`, then run:
+
+```bash
+bash scripts/release.sh 1.2.3
+```
+
+The scripts require Swift/Python tests, the native terminal fixture and Debug/Release builds before packaging. The bundle version, ad-hoc signature, staged copy and DMG are verified. The result is `build-release/Notchly.dmg`; an optional second argument selects another build directory. The previous DMG is replaced only after the new image passes verification.
+
+Version control and publication are handled separately. CI uses the same packager and provides the generated appcast as an artifact for manual review and commit. Developer ID signing and notarization remain separate distribution work.
+
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
@@ -134,6 +146,18 @@ xcodebuild -project Notchy.xcodeproj -scheme Notchy -configuration Release build
 ```
 
 O abre `Notchy.xcodeproj` en Xcode y compila (Cmd+B).
+
+### Preparar una release local
+
+Añade la sección de versión y el enlace de comparación a `CHANGELOG.md`, después ejecuta:
+
+```bash
+bash scripts/release.sh 1.2.3
+```
+
+Los scripts exigen tests Swift/Python, el fixture nativo del terminal y builds Debug/Release antes de empaquetar. Se verifican la versión del bundle, la firma ad-hoc, la copia temporal y el DMG. El resultado queda en `build-release/Notchly.dmg`; el segundo argumento opcional permite otro directorio de build. El DMG anterior se sustituye solo cuando la imagen nueva pasa la verificación.
+
+El versionado y la publicación se gestionan por separado. CI usa el mismo empaquetador y entrega el appcast generado como artefacto para revisión y commit manual. La firma Developer ID y notarización siguen como trabajo de distribución aparte.
 
 ## Atajos de teclado
 

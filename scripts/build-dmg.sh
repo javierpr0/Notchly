@@ -1,64 +1,40 @@
 #!/bin/bash
 set -euo pipefail
 
-PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PROJECT_NAME="Notchy"
-APP_NAME="Notchly"
-SCHEME="Notchy"
-BUILD_DIR="$PROJECT_DIR/build-release"
-DMG_DIR="$BUILD_DIR/dmg"
-APP_PATH="$BUILD_DIR/Build/Products/Release/${APP_NAME}.app"
-DMG_PATH="$BUILD_DIR/${APP_NAME}.dmg"
-VERSION="${1:-$(date +%Y.%m.%d)}"
+PROJECT_DIR=$(cd "$(dirname "$0")/.." && pwd)
+if [[ $# -lt 1 || $# -gt 2 ]]; then
+    echo "Uso: $0 <version> [directorio-build]" >&2
+    exit 2
+fi
+VERSION="${1#v}"
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "${2:-}" == -* ]]; then
+    echo "Se requiere una versión MAJOR.MINOR.PATCH y un directorio opcional." >&2
+    exit 2
+fi
+BUILD_DIR="${2:-$PROJECT_DIR/build-release}"
+mkdir -p "$BUILD_DIR"
+BUILD_DIR=$(cd "$BUILD_DIR" && pwd)
 
-echo "==> Building $APP_NAME (Release)..."
-xcodebuild -project "$PROJECT_DIR/$PROJECT_NAME.xcodeproj" \
-    -scheme "$SCHEME" \
+bash "$PROJECT_DIR/scripts/verify.sh" "$BUILD_DIR"
+xcodebuild -project "$PROJECT_DIR/Notchy.xcodeproj" \
+    -scheme Notchy \
     -configuration Release \
     -derivedDataPath "$BUILD_DIR" \
-    -destination "generic/platform=macOS" \
-    clean build \
-    CODE_SIGN_IDENTITY="-" \
+    -destination 'generic/platform=macOS' \
+    -disableAutomaticPackageResolution \
+    -onlyUsePackageVersionsFromResolvedFile \
+    MARKETING_VERSION="$VERSION" \
+    CURRENT_PROJECT_VERSION="$VERSION" \
+    CODE_SIGN_IDENTITY=- \
     CODE_SIGNING_REQUIRED=NO \
-    2>&1 | tail -5
+    build
 
-if [ ! -d "$APP_PATH" ]; then
-    echo "ERROR: Build failed — $APP_PATH not found"
-    exit 1
-fi
-
-echo "==> Re-signing embedded frameworks..."
-find "$APP_PATH/Contents/Frameworks" -type f -perm +111 -o -name "*.dylib" | while read -r binary; do
-    codesign --force --sign - --timestamp=none "$binary" 2>/dev/null || true
+APP_PATH="$BUILD_DIR/Build/Products/Release/Notchly.app"
+for key in CFBundleShortVersionString CFBundleVersion; do
+    value=$(/usr/libexec/PlistBuddy -c "Print :$key" "$APP_PATH/Contents/Info.plist")
+    if [[ "$value" != "$VERSION" ]]; then
+        echo "La versión del bundle no coincide con $VERSION ($key)." >&2
+        exit 1
+    fi
 done
-find "$APP_PATH/Contents/Frameworks" -name "*.framework" -type d | while read -r fw; do
-    codesign --force --sign - --deep --timestamp=none "$fw" 2>/dev/null || true
-done
-find "$APP_PATH/Contents/Frameworks" -name "*.app" -type d | while read -r subapp; do
-    codesign --force --sign - --deep --timestamp=none "$subapp" 2>/dev/null || true
-done
-find "$APP_PATH/Contents/Frameworks" -name "*.xpc" -type d | while read -r xpc; do
-    codesign --force --sign - --deep --timestamp=none "$xpc" 2>/dev/null || true
-done
-codesign --force --sign - --deep --timestamp=none "$APP_PATH"
-echo "    Done"
-
-echo "==> Creating DMG..."
-rm -rf "$DMG_DIR" "$DMG_PATH"
-mkdir -p "$DMG_DIR"
-cp -R "$APP_PATH" "$DMG_DIR/"
-ln -s /Applications "$DMG_DIR/Applications"
-
-hdiutil create -volname "$APP_NAME" \
-    -srcfolder "$DMG_DIR" \
-    -ov -format UDZO \
-    "$DMG_PATH"
-
-rm -rf "$DMG_DIR"
-
-echo ""
-echo "==> DMG created: $DMG_PATH"
-echo "    Size: $(du -h "$DMG_PATH" | cut -f1)"
-echo ""
-echo "To create a GitHub release:"
-echo "  gh release create v$VERSION '$DMG_PATH' --title '$APP_NAME v$VERSION' --notes 'Release $VERSION'"
+bash "$PROJECT_DIR/scripts/package-dmg.sh" "$APP_PATH" "$BUILD_DIR/Notchly.dmg"

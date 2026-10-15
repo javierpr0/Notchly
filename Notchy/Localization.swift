@@ -209,18 +209,35 @@ final class L10n {
     func historyTitle(_ name: String) -> String { isSpanish ? "Historial: \(name)" : "History: \(name)" }
     var noHistory: String { isSpanish ? "No hay historial disponible para esta sesión." : "No history available for this session." }
 
-    // MARK: - Full Disk Access
+    // MARK: - File access
 
-    var fdaTitle: String { isSpanish ? "Acceso completo al disco" : "Full Disk Access" }
-    var fdaMessage: String {
-        isSpanish
-            ? "Notchly necesita acceso completo al disco para que los comandos en la terminal puedan leer tus archivos en Documentos, Escritorio, Descargas y otras carpetas protegidas.\n\nSin este permiso, algunos comandos fallarán con \"Operation not permitted\".\n\nTu terminal funcionará igual que Terminal.app o iTerm2."
-            : "Notchly needs Full Disk Access so terminal commands can read files in Documents, Desktop, Downloads and other protected folders.\n\nWithout this permission, some commands will fail with \"Operation not permitted\".\n\nYour terminal will work just like Terminal.app or iTerm2."
+    var fileAccessTitle: String { isSpanish ? "Permisos de archivos" : "File Permissions" }
+    var fileAccessFolders: String { isSpanish ? "Archivos y carpetas" : "Files and Folders" }
+    var fileAccessFullDiskOptional: String { isSpanish ? "Acceso completo al disco (opcional)" : "Full Disk Access (optional)" }
+    var fileAccessHelp: String { isSpanish ? "Revisar permisos…" : "Review permissions…" }
+    var fileAccessRetry: String { isSpanish ? "Reintentar lectura" : "Retry reading" }
+    var fileAccessPrivacyHint: String { isSpanish ? "macOS bloqueó esta operación. Revisa primero los permisos de la carpeta; este error no demuestra que haga falta acceso completo al disco." : "macOS blocked this operation. Check folder permissions first; this error does not prove Full Disk Access is required." }
+    var fileAccessPermissionsHint: String { isSpanish ? "Revisa los permisos y el propietario del archivo o carpeta. El acceso completo al disco no sustituye esos permisos." : "Check the file or folder permissions and owner. Full Disk Access does not replace these permissions." }
+    var fileAccessIntroduction: String { isSpanish ? "Notchly no necesita acceso completo al disco para arrancar. Si una operación falla por permisos, su error ofrece ayuda para esa ruta. Puedes revisar aquí Archivos y carpetas. Los cambios de permisos no reinician la app ni repiten comandos." : "Notchly does not need Full Disk Access to launch. If an operation fails because of permissions, its error offers help for that path. You can review Files and Folders here. Permission changes do not restart the app or repeat commands." }
+    var fileAccessRetryHint: String { isSpanish ? "Después de ajustar permisos, reintenta la operación manualmente. Si macOS requiere relanzar Notchly, guarda tu trabajo antes de hacerlo." : "After changing permissions, retry the operation manually. If macOS requires relaunching Notchly, save your work before doing so." }
+
+    func fileAccessOperation(_ operation: FileAccessIssue.Operation) -> String {
+        switch operation {
+        case .preview: return isSpanish ? "Abrir vista previa" : "Open file preview"
+        case .history: return isSpanish ? "Leer historial" : "Read history"
+        case .zshImport: return isSpanish ? "Importar historial de zsh" : "Import zsh history"
+        case .sessionStorage: return isSpanish ? "Guardar o recuperar sesiones" : "Save or restore sessions"
+        case .checkpoint: return isSpanish ? "Operación de checkpoint" : "Checkpoint operation"
+        case .worktree: return isSpanish ? "Operación de worktree" : "Worktree operation"
+        case .dataDeletion: return isSpanish ? "Borrar historial y comandos" : "Erase history and commands"
+        case .recoveryBackups: return isSpanish ? "Borrar respaldos de recuperación" : "Erase recovery backups"
+        }
     }
-    var fdaOpenSettings: String { isSpanish ? "Abrir Ajustes del Sistema" : "Open System Settings" }
-    var fdaLater: String { isSpanish ? "Más tarde" : "Later" }
-    var fdaDontAskAgain: String { isSpanish ? "No volver a preguntar" : "Don't ask again" }
-    var fullDiskAccess: String { isSpanish ? "Acceso completo al disco" : "Full Disk Access" }
+
+    func fileAccessMessage(_ issue: FileAccessIssue) -> String {
+        let hint = issue.offersFullDiskAccess ? fileAccessPrivacyHint : fileAccessPermissionsHint
+        return fileAccessOperation(issue.operation) + "\n" + issue.path + "\n\n" + hint + "\n\n" + fileAccessRetryHint
+    }
 
     // MARK: - Global hotkey
 

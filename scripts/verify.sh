@@ -14,4 +14,5 @@ xcodebuild test "${XCODE_ARGS[@]}" -scheme NotchlyTests -destination 'platform=m
 python3 -m unittest discover -s scripts/tests -v
 xcodebuild "${XCODE_ARGS[@]}" -scheme Notchy -configuration Debug -destination 'generic/platform=macOS' build
 python3 docs/terminal_security_checks_2026_10_14.py --products "$DERIVED_DATA/Build/Products/Debug"
+python3 docs/file_access_checks_2026_10_14.py
 xcodebuild "${XCODE_ARGS[@]}" -scheme Notchy -configuration Release -destination 'generic/platform=macOS' build

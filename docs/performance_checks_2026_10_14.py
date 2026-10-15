@@ -93,5 +93,5 @@ with tempfile.TemporaryDirectory(prefix="notchly-performance-") as temporary:
     results["after"] += probe(root / "after-menu", [ROOT / "Notchy/CheckpointManager.swift", ROOT / "Notchy/ProcessRunner.swift", ROOT / "Notchy/BoundedFileIO.swift"],
         menu_program.replace("PROBE_MENU", '_ = manager.availability(for: (0..<size).map { _ in CheckpointProject(id: UUID(), name: "project", directory: root.path) })'))
     results["after"] += probe(root / "storage", [ROOT / "Notchy" / name for name in
-        ["StoredCommand.swift", "CommandStore.swift", "SessionHistoryManager.swift", "StaleFilePruner.swift", "ShellSafety.swift", "CommandRetention.swift", "BoundedFileIO.swift", "PrivacyPreferences.swift", "PrivacyDataDeletion.swift", "AutocompleteEngine.swift", "AutocompleteRanker.swift"]], records_program)
+        ["StoredCommand.swift", "CommandStore.swift", "SessionHistoryManager.swift", "StaleFilePruner.swift", "ShellSafety.swift", "CommandRetention.swift", "BoundedFileIO.swift", "FileAccessIssue.swift", "PrivacyPreferences.swift", "PrivacyDataDeletion.swift", "AutocompleteEngine.swift", "AutocompleteRanker.swift"]], records_program)
     print(json.dumps(results, indent=2))

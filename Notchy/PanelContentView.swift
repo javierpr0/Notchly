@@ -403,6 +403,14 @@ struct PanelContentView: View {
         VStack(spacing: 0) {
             topBar
             checkpointBar
+            if let issue = sessionStore.fileAccessIssue {
+                HStack(alignment: .top) {
+                    FileAccessIssueView(issue: issue)
+                    Button(L10n.shared.close) { sessionStore.fileAccessIssue = nil }
+                }
+                .padding(10)
+                Divider()
+            }
             terminalArea
         }
         .background { panelBackground }
@@ -929,14 +937,13 @@ struct PanelContentView: View {
             Divider().padding(.vertical, 6)
 
             Button {
-                FullDiskAccessChecker.resetDismissal()
-                FullDiskAccessChecker.showDialog()
+                FileAccessHelp.showHelp()
                 showSettings = false
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "lock.shield")
                         .font(.system(size: 12))
-                    Text(L10n.shared.fullDiskAccess)
+                    Text(L10n.shared.fileAccessTitle)
                         .font(.system(size: 12))
                     Spacer()
                 }

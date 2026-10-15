@@ -888,18 +888,15 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
                     let requestID = self.fileActionRequestID
                     let previewEpoch = SessionStore.shared.filePreviewEpoch
                     Task { [weak self] in
-                        let hit = await Task.detached(priority: .utility) { () -> (URL, Int?, Bool)? in
-                            guard let hit = Self.resolvePathWithLine(token, directory: directory) else { return nil }
-                            var isDirectory: ObjCBool = false
-                            guard FileManager.default.fileExists(atPath: hit.url.path, isDirectory: &isDirectory) else { return nil }
-                            return (hit.url, hit.line, isDirectory.boolValue)
+                        let hit = await Task.detached(priority: .utility) {
+                            PreviewPathResolver.resolve(token, directory: directory)
                         }.value
                         guard let self, let hit, !self.directoryUpdates.hasPending, self.fileActionRequestID == requestID, self.currentWorkingDir == directory,
                               let paneId = self.sessionId, TerminalManager.shared.terminals[paneId] === self,
                               SessionStore.shared.activeSession?.focusedPaneId == paneId,
                               SessionStore.shared.filePreviewEpoch == previewEpoch else { return }
-                        if hit.2 { NSWorkspace.shared.open(hit.0) }
-                        else { SessionStore.shared.filePreview = FilePreviewRequest(url: hit.0, line: hit.1) }
+                        if hit.isDirectory { NSWorkspace.shared.open(hit.url) }
+                        else { SessionStore.shared.filePreview = FilePreviewRequest(url: hit.url, line: hit.line) }
                     }
                 case .none:
                     break
@@ -1011,21 +1008,6 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
             return TerminalLinkPolicy.url(from: "http://\(token)")
         }
         return nil
-    }
-
-    private nonisolated static let pathLineRegex = try? NSRegularExpression(pattern: "^(.+?):([0-9]+)(?::[0-9]+)?$")
-
-    /// Resolves a token to an existing path, supporting the "path:line" and
-    /// "path:line:col" suffixes that compilers and Claude commonly emit.
-    private nonisolated static func resolvePathWithLine(_ token: String, directory: String?) -> (url: URL, line: Int?)? {
-        if let url = resolveExistingPath(token, directory: directory) { return (url, nil) }
-        let range = NSRange(token.startIndex..., in: token)
-        guard let regex = Self.pathLineRegex,
-              let match = regex.firstMatch(in: token, range: range),
-              let pathRange = Range(match.range(at: 1), in: token),
-              let lineRange = Range(match.range(at: 2), in: token),
-              let url = resolveExistingPath(String(token[pathRange]), directory: directory) else { return nil }
-        return (url, Int(token[lineRange]))
     }
 
     private func installRightClickMonitor() {

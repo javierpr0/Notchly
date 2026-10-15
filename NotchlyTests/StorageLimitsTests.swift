@@ -38,13 +38,13 @@ final class StorageLimitsTests: XCTestCase {
         oversized.append(Data("\nLAST_RESPONSE\n".utf8))
         manager.appendData(oversized, for: pane)
         let result = await withCheckedContinuation { continuation in
-            manager.readHistoryAsync(for: pane) { continuation.resume(returning: $0) }
+            manager.readHistoryAsync(for: pane) { continuation.resume(returning: (try? $0.get()) ?? "") }
         }
         XCTAssertTrue(result.hasSuffix("LAST_RESPONSE\n"))
         XCTAssertLessThanOrEqual(result.utf8.count, SessionHistoryManager.maxFileSize)
         manager.appendData(Data("pending".utf8), for: pane)
         let next = await withCheckedContinuation { continuation in
-            manager.readHistoryAsync(for: pane) { continuation.resume(returning: $0) }
+            manager.readHistoryAsync(for: pane) { continuation.resume(returning: (try? $0.get()) ?? "") }
         }
         XCTAssertTrue(next.hasSuffix("pending"))
     }

@@ -13,6 +13,7 @@ nonisolated enum PreviewFileLoader {
         case image(CGImage)
         case external
         case unavailable
+        case accessDenied(FileAccessIssue)
     }
 
     static let maxBytes = 5 * 1024 * 1024
@@ -32,12 +33,14 @@ nonisolated enum PreviewFileLoader {
         return Task.isCancelled ? .failure(CancellationError()) : result
     }
 
-    static func load(_ url: URL) throws -> Content {
+    static func load(_ url: URL, reader: (URL) throws -> Data = {
+        try BoundedFileIO.read(at: $0, maxBytes: maxBytes, checkCancellation: { try Task.checkCancellation() })
+    }) throws -> Content {
         try Task.checkCancellation()
         guard url.isFileURL else { return .unavailable }
         let data: Data
         do {
-            data = try BoundedFileIO.read(at: url, maxBytes: maxBytes, checkCancellation: { try Task.checkCancellation() })
+            data = try reader(url)
         } catch BoundedFileIO.Failure.tooLarge {
             try Task.checkCancellation()
             return .external
@@ -45,6 +48,7 @@ nonisolated enum PreviewFileLoader {
             throw CancellationError()
         } catch {
             try Task.checkCancellation()
+            if let issue = FileAccessIssue.from(error, operation: .preview, url: url) { return .accessDenied(issue) }
             return .unavailable
         }
         try Task.checkCancellation()
@@ -87,5 +91,51 @@ nonisolated struct PreviewLoadGate {
 
     func accepts(_ token: UUID, cancelled: Bool) -> Bool {
         !cancelled && current == token
+    }
+}
+
+nonisolated enum PreviewPathResolver {
+    struct Hit: Sendable {
+        let url: URL
+        let line: Int?
+        let isDirectory: Bool
+    }
+
+    private static let lineSuffix = try? NSRegularExpression(pattern: "^(.+?):([0-9]+)(?::[0-9]+)?$")
+
+    static func resolve(_ token: String, directory: String?, inspect: (URL) throws -> Bool = {
+        try FileManager.default.attributesOfItem(atPath: $0.path)[.type] as? FileAttributeType == .typeDirectory
+    }) -> Hit? {
+        guard let literal = candidate(token, directory: directory) else { return nil }
+        let literalResult = Result { try inspect(literal) }
+        if case .success(let isDirectory) = literalResult { return Hit(url: literal, line: nil, isDirectory: isDirectory) }
+        let range = NSRange(token.startIndex..., in: token)
+        if let match = lineSuffix?.firstMatch(in: token, range: range),
+           let pathRange = Range(match.range(at: 1), in: token), let lineRange = Range(match.range(at: 2), in: token),
+           let url = candidate(String(token[pathRange]), directory: directory) {
+            do { return Hit(url: url, line: Int(token[lineRange]), isDirectory: try inspect(url)) }
+            catch {
+                if FileAccessIssue.from(error, operation: .preview, url: url) != nil {
+                    return Hit(url: url, line: Int(token[lineRange]), isDirectory: false)
+                }
+            }
+        }
+        if case .failure(let error) = literalResult, FileAccessIssue.from(error, operation: .preview, url: literal) != nil {
+            // Let the actual preview read report the denial; metadata is not an FDA probe.
+            return Hit(url: literal, line: nil, isDirectory: false)
+        }
+        return nil
+    }
+
+    private static func candidate(_ raw: String, directory: String?) -> URL? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while let first = text.first, "\"'([".contains(first) { text.removeFirst() }
+        while let last = text.last, "\"')],:;.".contains(last) { text.removeLast() }
+        guard !text.isEmpty else { return nil }
+        if text.lowercased().hasPrefix("file://") { return TerminalLinkPolicy.localFileURL(from: text) }
+        let expanded = (text as NSString).expandingTildeInPath
+        if expanded.hasPrefix("/") { return URL(fileURLWithPath: expanded) }
+        guard let directory else { return nil }
+        return URL(fileURLWithPath: directory).appendingPathComponent(expanded)
     }
 }

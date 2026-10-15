@@ -133,6 +133,12 @@ class SessionStore {
     private var hasMigratedLegacyStore = false
     private var persistenceIsReadOnly = false
     var queueRecoveryBackupURL: URL?
+    var fileAccessIssue: FileAccessIssue?
+
+    private func recordFileAccessIssue(_ error: Error, operation: FileAccessIssue.Operation, directory: String? = nil) {
+        let url = directory.map { URL(fileURLWithPath: $0) } ?? SessionPersistence.fileURL
+        if let issue = FileAccessIssue.from(error, operation: operation, url: url) { fileAccessIssue = issue }
+    }
     /// Overlay owners keeping the panel open across resign-key. Views report
     /// through `setDialogVisible(_:owner:)` instead of writing a shared Bool.
     private var dialogRegistry = DialogVisibilityRegistry()
@@ -259,6 +265,7 @@ class SessionStore {
         case .failure(let error):
             persisted = false
             queueDeliveryPaused = true
+            recordFileAccessIssue(error, operation: .sessionStorage)
             logger.error("Agent delivery paused after session write failure: \(error.localizedDescription, privacy: .public)")
         }
         if let index = sessions.firstIndex(where: { $0.id == intent.sessionId }) {
@@ -347,6 +354,7 @@ class SessionStore {
         switch result {
         case .failure(let error):
             persistenceIsReadOnly = true
+            recordFileAccessIssue(error, operation: .sessionStorage)
             logger.error("Session store preserved without modification: \(error.localizedDescription)")
         case .success(let loaded):
             queueRecoveryBackupURL = loaded?.queueRecoveryBackupURL
@@ -399,6 +407,7 @@ class SessionStore {
             Task { @MainActor in
                 switch result {
                 case .failure(let error):
+                    self.recordFileAccessIssue(error, operation: .sessionStorage)
                     logger.error("Failed to persist sessions: \(error.localizedDescription, privacy: .public)")
                 case .success:
                     if !self.hasMigratedLegacyStore {
@@ -557,6 +566,7 @@ class SessionStore {
         }.value
         switch result {
         case .failure(let error):
+            recordFileAccessIssue(error, operation: .worktree, directory: directory)
             logger.error("Worktree creation failed: \(error.localizedDescription, privacy: .public)")
         case .success(let handle):
             let session = TerminalSession(projectName: name, projectPath: handle.path, workingDirectory: handle.path,
@@ -785,6 +795,7 @@ class SessionStore {
             do {
                 try CheckpointManager.shared.restoreCheckpoint(checkpoint, to: projectDir)
             } catch {
+                await MainActor.run { SessionStore.shared.recordFileAccessIssue(error, operation: .checkpoint, directory: projectDir) }
                 logger.error("Failed to restore checkpoint: \(error.localizedDescription)")
             }
             await MainActor.run {
@@ -805,6 +816,7 @@ class SessionStore {
             do {
                 try CheckpointManager.shared.createCheckpoint(projectName: projectName, projectDirectory: projectDir)
             } catch {
+                await MainActor.run { SessionStore.shared.recordFileAccessIssue(error, operation: .checkpoint, directory: projectDir) }
                 logger.error("Failed to create checkpoint: \(error.localizedDescription)")
             }
             await MainActor.run {
@@ -825,6 +837,7 @@ class SessionStore {
             do {
                 try CheckpointManager.shared.createCheckpoint(projectName: projectName, projectDirectory: projectDir)
             } catch {
+                await MainActor.run { SessionStore.shared.recordFileAccessIssue(error, operation: .checkpoint, directory: projectDir) }
                 logger.error("Failed to create checkpoint for \(projectName): \(error.localizedDescription)")
             }
             await MainActor.run {
@@ -849,6 +862,7 @@ class SessionStore {
             do {
                 try CheckpointManager.shared.restoreCheckpoint(checkpoint, to: projectDir)
             } catch {
+                await MainActor.run { SessionStore.shared.recordFileAccessIssue(error, operation: .checkpoint, directory: projectDir) }
                 logger.error("Failed to restore checkpoint: \(error.localizedDescription)")
             }
             await MainActor.run {
@@ -957,6 +971,7 @@ class SessionStore {
                 busyWorktreeSessions.remove(id)
                 switch result {
                 case .failure(let error):
+                    recordFileAccessIssue(error, operation: .worktree, directory: handle.path)
                     logger.error("Worktree discard aborted; session retained: \(error.localizedDescription)")
                 case .success:
                     guard sessions.first(where: { $0.id == id })?.worktreeHandle == handle else { return }

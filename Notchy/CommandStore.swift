@@ -22,6 +22,7 @@ nonisolated final class CommandStore: @unchecked Sendable {
     private var pendingSaves: [String: CommandFile] = [:]
     private var saveTimer: DispatchSourceTimer?
     private var zshHistory: [StoredCommand]?
+    private var historyImportIssue: FileAccessIssue?
     private var terminateObserver: NSObjectProtocol?
 
     init(baseDir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".notchly/commands"),
@@ -118,19 +119,28 @@ nonisolated final class CommandStore: @unchecked Sendable {
         }
     }
 
-    func importHistoryIfNeeded(for directory: String) {
+    func importHistoryIfNeeded(for directory: String, retry: Bool = false) {
         let policy = privacy.snapshot
         guard policy.values.zshImport else { return }
         queue.async { [weak self] in
             guard let self else { return }
             self.synchronizePrivacy()
-            guard policy.commandEpoch == self.privacyEpoch else { return }
+            guard policy.commandEpoch == self.privacyEpoch, retry || self.historyImportIssue == nil else { return }
             let directory = URL(fileURLWithPath: directory).standardizedFileURL.path
             var file = self.file(for: directory)
-            guard file.seededRunID != self.runID else { return }
+            guard retry || file.seededRunID != self.runID else { return }
             if self.zshHistory == nil {
-                let data = (try? self.historyReader(self.historyURL)) ?? Data()
+                let data: Data
+                do { data = try self.historyReader(self.historyURL) }
+                catch {
+                    guard self.privacy.snapshot.commandEpoch == policy.commandEpoch else { return }
+                    self.historyImportIssue = FileAccessIssue.from(error, operation: .zshImport, url: self.historyURL)
+                    self.notifyImportChanged()
+                    return
+                }
                 guard self.privacy.snapshot.commandEpoch == policy.commandEpoch else { return }
+                self.historyImportIssue = nil
+                self.notifyImportChanged()
                 self.zshHistory = CommandRetention.history(data)
             }
             guard self.privacy.snapshot.commandEpoch == policy.commandEpoch else { return }
@@ -226,6 +236,21 @@ nonisolated final class CommandStore: @unchecked Sendable {
         return baseDir.appendingPathComponent(digest.map { String(format: "%02x", $0) }.joined() + ".json")
     }
 
+    func importIssue() async -> FileAccessIssue? {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                self.synchronizePrivacy()
+                continuation.resume(returning: self.privacy.snapshot.values.zshImport ? self.historyImportIssue : nil)
+            }
+        }
+    }
+
+    private func notifyImportChanged() {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .notchlyHistoryImportChanged, object: self)
+        }
+    }
+
     private func synchronizePrivacy() {
         let epoch = privacy.snapshot.commandEpoch
         guard epoch != privacyEpoch else { return }
@@ -240,6 +265,7 @@ nonisolated final class CommandStore: @unchecked Sendable {
         cache.removeAll()
         cacheAccessOrder.removeAll()
         zshHistory = nil
+        historyImportIssue = nil
     }
 
     func eraseStoredData() async throws {

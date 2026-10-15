@@ -41,7 +41,7 @@ if [ "$count" -eq "$FAIL_AT" ]; then exit 37; fi
             return result, log.read_text().splitlines()
 
     def test_each_failure_stops_later_tests_builds_and_fixture(self):
-        for failure in range(1, 6):
+        for failure in range(1, 7):
             with self.subTest(failure=failure):
                 result, calls = self.run_pipeline(failure)
                 self.assertEqual(result.returncode, 37, result.stderr)
@@ -50,15 +50,16 @@ if [ "$count" -eq "$FAIL_AT" ]; then exit 37; fi
     def test_success_runs_all_required_checks_in_order_with_locked_packages(self):
         result, calls = self.run_pipeline(0)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(calls), 5)
+        self.assertEqual(len(calls), 6)
         self.assertTrue(calls[0].startswith('xcodebuild test '))
         self.assertIn('-scheme NotchlyTests', calls[0])
         self.assertIn('python3 -m unittest discover -s scripts/tests -v', calls[1])
         self.assertIn('-configuration Debug', calls[2])
         self.assertIn('terminal_security_checks_2026_10_14.py --products ', calls[3])
         self.assertIn('/Build/Products/Debug', calls[3])
-        self.assertIn('-configuration Release', calls[4])
-        for call in [calls[0], calls[2], calls[4]]:
+        self.assertIn('file_access_checks_2026_10_14.py', calls[4])
+        self.assertIn('-configuration Release', calls[5])
+        for call in [calls[0], calls[2], calls[5]]:
             self.assertIn('-onlyUsePackageVersionsFromResolvedFile', call)
             self.assertIn('-disableAutomaticPackageResolution', call)
 

@@ -281,8 +281,9 @@ final class PrivacyControlsTests: XCTestCase {
         reader.appendData(Data("sensitive output".utf8), for: pane)
         reader.flushSync()
         let delivered = expectation(description: "callback")
-        reader.readHistoryAsync(for: pane) { content in
-            XCTAssertEqual(content, "")
+        reader.readHistoryAsync(for: pane) { result in
+            guard case .failure(let error) = result else { return XCTFail("stale callback succeeded") }
+            XCTAssertTrue(error is CancellationError)
             delivered.fulfill()
         }
         reader.flushSync()

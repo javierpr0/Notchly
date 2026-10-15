@@ -13,16 +13,25 @@ struct FilePreviewView: View {
     private enum Content {
         case text(String)
         case image(NSImage)
+        case accessDenied(FileAccessIssue)
     }
 
     @State private var loadedContent: (requestID: UUID, value: Content)?
     @State private var escMonitor: Any?
 
+    @State private var retryID = UUID()
     @State private var loadGate = PreviewLoadGate()
 
     private var content: Content? {
         guard loadedContent?.requestID == request.id else { return nil }
         return loadedContent?.value
+    }
+
+    private var canOpenExternally: Bool {
+        switch content {
+        case .text, .image: return true
+        default: return false
+        }
     }
 
     var body: some View {
@@ -37,6 +46,13 @@ struct FilePreviewView: View {
                     Image(nsImage: image)
                         .padding(12)
                 }
+            case .accessDenied(let issue):
+                VStack(alignment: .leading, spacing: 12) {
+                    FileAccessIssueView(issue: issue)
+                    Button(L10n.shared.fileAccessRetry) { retryID = UUID() }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             case nil:
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -48,7 +64,7 @@ struct FilePreviewView: View {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .strokeBorder(.white.opacity(0.15), lineWidth: 1)
         }
-        .task(id: request) { await load() }
+        .task(id: request.id.uuidString + retryID.uuidString) { await load() }
         .onAppear {
             escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard event.keyCode == 53 else { return event } // Esc
@@ -96,7 +112,7 @@ struct FilePreviewView: View {
             }
             .buttonStyle(.plain)
             .help(L10n.shared.openInDefaultApp)
-            .disabled(content == nil)
+            .disabled(!canOpenExternally)
             Button(action: dismiss) {
                 NotchyIcon(kind: .close)
             }
@@ -132,6 +148,8 @@ struct FilePreviewView: View {
         case .success(.external):
             NSWorkspace.shared.open(requested.url)
             dismiss()
+        case .success(.accessDenied(let issue)):
+            loadedContent = (requested.id, .accessDenied(issue))
         case .success(.unavailable):
             dismiss()
         case .failure:

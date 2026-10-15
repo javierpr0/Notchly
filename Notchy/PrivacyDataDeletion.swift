@@ -40,7 +40,7 @@ nonisolated enum PrivacyDataDeletion {
         // Use the opened directory for both enumeration and unlink, even if its path is renamed.
         let descriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK)
         if descriptor < 0, errno == ENOENT { return }
-        guard descriptor >= 0 else { throw BoundedFileIO.Failure.invalidFile }
+        guard descriptor >= 0 else { throw BoundedFileIO.posixError(at: directory) }
         var info = stat()
         guard fstat(descriptor, &info) == 0, info.st_uid == getuid(),
               let stream = fdopendir(descriptor) else {
@@ -52,7 +52,7 @@ nonisolated enum PrivacyDataDeletion {
         while true {
             errno = 0
             guard let entry = readdir(stream) else {
-                if errno != 0 { failure = BoundedFileIO.Failure.invalidFile }
+                if errno != 0 { failure = BoundedFileIO.posixError(at: directory) }
                 break
             }
             let name = withUnsafePointer(to: &entry.pointee.d_name) {
@@ -61,7 +61,8 @@ nonisolated enum PrivacyDataDeletion {
             guard matches(name, scope: scope) else { continue }
             var item = stat()
             guard fstatat(descriptor, name, &item, AT_SYMLINK_NOFOLLOW) == 0 else {
-                if errno != ENOENT { failure = BoundedFileIO.Failure.invalidFile }
+                let code = errno
+                if code != ENOENT { failure = BoundedFileIO.posixError(at: directory.appendingPathComponent(name), code: code) }
                 continue
             }
             // Unlinking a symlink/FIFO removes only that entry. Never recursively remove directories.
@@ -69,7 +70,10 @@ nonisolated enum PrivacyDataDeletion {
                 failure = BoundedFileIO.Failure.invalidFile
                 continue
             }
-            if unlinkat(descriptor, name, 0) != 0, errno != ENOENT { failure = BoundedFileIO.Failure.writeFailed }
+            if unlinkat(descriptor, name, 0) != 0 {
+                let code = errno
+                if code != ENOENT { failure = BoundedFileIO.posixError(at: directory.appendingPathComponent(name), code: code) }
+            }
         }
         if let failure { throw failure }
     }

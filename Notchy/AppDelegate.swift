@@ -57,7 +57,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         setupNotificationActions()
         setupUpdater()
         observeUpdaterWindows()
-        Task { await FullDiskAccessChecker.promptIfNeeded() }
 
         // Spawn one idle shell in the background so the user's next "+" tab
         // (or the next session selection that needs a fresh terminal) skips

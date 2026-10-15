@@ -246,7 +246,7 @@ Prioridad alta antes de distribuir: `scripts/release.sh` conserva commit automá
 - [x] Alta antes de release: alinear los scripts locales con CI; probar con ejecutores simulados que un fallo de test/build/firma bloquea el empaquetado y que no se invocan commit, push, rebase o borrado de tags/releases.
 - [ ] Alta antes de release: verificar CI hospedado y reglas de rama sobre el commit subido; firma Developer ID, notarización y prueba de actualización Sparkle con app/feed de ensayo. Depende de identidad y configuración de distribución. Esta revisión no comprueba configuración remota ni certificados.
 - [x] Media: controles de captura de historial, importación de zsh y borrado de datos, confirmados e implementados en la novena tanda. Respaldos con borrado separado y confirmación.
-- [ ] Media: FDA sigue siendo opcional; evaluar pedirlo solo cuando una operación lo requiera.
+- [x] Media: FDA opcional y bajo demanda implementado en la décima tanda, con ayuda contextual y sin sondeos globales.
 - [ ] Media: medir apertura fría/caliente, latencias de menú/paleta, CPU, RSS y repaints con panel oculto/visible y salida sostenida; verificar visualmente el contenido al reabrir. Corregir únicamente regresiones demostradas.
 - [ ] Baja: conciliar el checkbox antiguo de symlinks del menú con las protecciones ya implementadas; no asumir un nuevo bypass. Mantener refactors de constantes y microoptimización de fuzzy match detrás de evidencia de coste.
 
@@ -299,3 +299,28 @@ Resultado de la novena tanda: 271 tests Swift (19 nuevos) y 24 Python pasan; fix
 Comparación sintética aislada contra HEAD previo, tres muestras alternadas: mediana de 10.000 comandos 1538,44 ms antes y 1572,37 ms después; 10.000 bloques de historial 53,95 ms y 58,51 ms. Se conservan los límites de 500 comandos y 5 MiB/log, sin I/O nuevo en MainActor. Son muestras de carga artificial, no una medición de latencia gráfica ni una garantía estadística. Las primeras mediciones con compilaciones simultáneas no se usan para concluir rendimiento. Evidencia: `/tmp/notchly-batch9-comparison.json`, `/tmp/notchly-batch9-complete-verification.log`, `/tmp/notchly-batch9-complete-audit.log` y `/tmp/notchly-batch9-security.json`.
 
 Diff y documentación revisados. Identidad global/efectiva y autor/committer comprobados: Eduardo Maldonado <acevedo.eduardo@outlook.com>; sin override local. Commit de la tanda autorizado por el usuario, sin push ni publicación.
+
+
+### Décima tanda autorizada: permisos de disco bajo demanda
+
+El usuario confirma retirar la solicitud al arrancar y las sondas a Mail/Safari/TCC. Se muestra ayuda dentro de una operación que realmente falla, con Archivos y carpetas primero y acceso completo al disco como opción explícita. No se interpreta texto del terminal o stderr para decidir permisos; no se reinicia la app ni se repiten comandos automáticamente. Los errores Unix ordinarios no deben sugerir FDA y EPERM no se presenta como prueba de que FDA resolverá el bloqueo.
+
+- [x] Separar política testeable de permisos de la presentación AppKit; clasificar NSError estructurado y errores subyacentes con límite, nunca mensajes de texto.
+- [x] Eliminar sondeos globales, solicitud de arranque, observador de activación y relanzamiento; sustituir el acceso desde ajustes por ayuda voluntaria sin FDA si no hay error contextual.
+- [x] Preservar errno/ruta en operaciones reales de archivos. Exponer ayuda en preview, importación consentida de zsh, historial, borrado y fallos de persistencia/operaciones explícitas con errores estructurados.
+- [x] Conservar cancelación, tokens de vigencia y preferencias de privacidad. Reintentar lecturas solo mediante acción explícita; no repetir borrados, Git ni tareas de la cola.
+- [x] Regresiones: arranque sin sondas, éxito/sin permiso/error ajeno, EACCES frente a EPERM, errores anidados, ausencia de promoción desde texto, cancelación/resultado obsoleto, importación fallida sin seeding y reintento manual.
+- [x] Tests Swift/Python, fixture nativo de ayuda con acciones inyectadas sin abrir Ajustes ni tocar datos protegidos, builds Debug/Release secuenciales y revisión de seguridad/diff/documentación antes del commit autorizado, sin push.
+
+Criterios: ningún acceso a archivos ajenos para detectar FDA; ningún diálogo al arrancar o al recuperar foco; la opción FDA solo existe después de una denegación estructurada compatible con privacidad y se abre mediante un clic explícito. EACCES, ENOENT, ENOSPC, EROFS, cancelaciones y texto controlado por procesos no abren ni sugieren FDA. La UI muestra operación y ruta reales sin leer contenido adicional. Los errores parciales de borrado siguen comunicándose. Se conservan límites de lectura y protección de archivos no regulares. No se experimenta con TCC ni se cambian permisos del equipo durante la verificación.
+
+
+Revisión de la décima tanda: primera pasada con 287 tests Swift y 24 Python, builds Debug/Release y fixtures correctos, sin nuevos avisos. La revisión detecta dos puntos del flujo real que necesitan cierre: una importación denegada no debe repetirse al abrir otro panel, y el resolver de Cmd+clic no debe confundir metadatos denegados con una ruta inexistente antes de llegar al preview. Se conserva el error y se añade reintento explícito para zsh; se probará la resolución de rutas denegadas y sufijos de línea con metadata inyectada y un directorio temporal sin permisos. Se repite la verificación después de estos ajustes.
+
+
+Segunda revisión: 290 tests Swift y 24 Python, Debug/Release y ambos fixtures pasan sin avisos nuevos. Se completan dos bordes del reintento: debe funcionar también desde una carpeta ya importada en esta ejecución y debe retirar avisos anteriores al cambiar preferencias. Se conserva errno antes de construir una URL de error durante unlink, con regresión de borrado real denegado que conserva bytes y ruta. La prueba usa únicamente un directorio temporal cuyos permisos se restauran al salir. Se repite la verificación final tras estos cambios.
+
+
+Resultado final de la décima tanda: 292 tests Swift (21 nuevos), 24 Python y builds Debug/Release correctos en secuencia. Fixture nativo de SwiftTerm y nuevo fixture del presenter real con EN/ES y acciones inyectadas pasan, sin nuevos avisos. Auditoría reproducible completa correcta y búsquedas de seguridad sobre el árbol final. El reintento se limita a lecturas explícitas; no se reinicia la app ni se repiten prompts/Git. No se abrieron Ajustes ni se experimentó con TCC; una validación de concesión real requiere prueba manual/VM y firma estable. No hay nuevas consultas de base de datos. README y auditoría actualizados. Commit local autorizado, sin push.
+
+Revisión final de seguridad: 92 archivos sin coincidencias de secretos, cero sondas FDA en fuentes de la app y cero inferencias de permisos desde texto. Sin consultas nuevas de BD ni avisos nuevos. Evidencia en `/tmp/notchly-batch10-complete-verification.log`, `/tmp/notchly-batch10-complete-audit.log`, `/tmp/notchly-batch10-security.json` y `/tmp/notchly-batch10-review.diff`. Identidad global y efectiva, author y committer comprobados: Eduardo Maldonado <acevedo.eduardo@outlook.com>; sin override local.

@@ -86,7 +86,7 @@ class LocalReleaseTests(unittest.TestCase):
         result, calls = self.run_script('release.sh')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.artifact.read_bytes(), b'new verified image')
-        self.assertEqual([name for name, _ in calls], ['xcodebuild', 'python3', 'xcodebuild', 'python3',
+        self.assertEqual([name for name, _ in calls], ['xcodebuild', 'python3', 'xcodebuild', 'python3', 'python3',
                                                      'xcodebuild', 'xcodebuild', 'codesign', 'codesign',
                                                      'ditto', 'codesign', 'hdiutil', 'hdiutil'])
         self.assertIn('test', calls[0][1])
@@ -94,19 +94,20 @@ class LocalReleaseTests(unittest.TestCase):
         self.assertIn('unittest', calls[1][1])
         self.assertIn('Debug', calls[2][1])
         self.assertTrue(any('terminal_security_checks' in arg for arg in calls[3][1]))
-        for _, args in [calls[0], calls[2], calls[4], calls[5]]:
+        self.assertTrue(any('file_access_checks' in arg for arg in calls[4][1]))
+        for _, args in [calls[0], calls[2], calls[5], calls[6]]:
             self.assertIn('-onlyUsePackageVersionsFromResolvedFile', args)
             self.assertIn('-disableAutomaticPackageResolution', args)
-        self.assertIn('MARKETING_VERSION=1.2.3', calls[5][1])
-        self.assertIn('CURRENT_PROJECT_VERSION=1.2.3', calls[5][1])
-        for i in [7, 9]:
+        self.assertIn('MARKETING_VERSION=1.2.3', calls[6][1])
+        self.assertIn('CURRENT_PROJECT_VERSION=1.2.3', calls[6][1])
+        for i in [8, 10]:
             self.assertIn('--verify', calls[i][1])
             self.assertIn('--strict', calls[i][1])
         self.assertEqual(calls[-1][1][0], 'verify')
         self.assertEqual(list(self.build.glob('.notchly-dmg.*')), [])
 
     def test_every_failure_aborts_and_preserves_previous_artifact(self):
-        for failure in range(1, 13):
+        for failure in range(1, 14):
             with self.subTest(failure=failure):
                 result, calls = self.run_script(fail_at=failure)
                 self.assertEqual(result.returncode, 37, result.stderr)
@@ -142,7 +143,7 @@ class LocalReleaseTests(unittest.TestCase):
         result, calls = self.run_script('release.sh', ['v1.2.3'])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.project / 'build-release/Notchly.dmg').read_bytes(), b'new verified image')
-        self.assertIn('MARKETING_VERSION=1.2.3', calls[5][1])
+        self.assertIn('MARKETING_VERSION=1.2.3', calls[6][1])
 
     def test_changelog_missing_section_or_link_fails_without_build(self):
         for contents in ['', '## [1.2.3]\n', '[1.2.3]: https://example.invalid\n',
@@ -157,7 +158,7 @@ class LocalReleaseTests(unittest.TestCase):
         for condition in ['RELEASE_TEST_BAD_VERSION', 'RELEASE_TEST_MISSING_PLIST']:
             result, calls = self.run_script(extra_env={condition: '1'})
             self.assertNotEqual(result.returncode, 0)
-            self.assertEqual(len(calls), 6)
+            self.assertEqual(len(calls), 7)
             self.assertEqual(self.artifact.read_bytes(), b'previous artifact')
 
     def test_package_invalid_app_does_not_resolve_to_another_path(self):

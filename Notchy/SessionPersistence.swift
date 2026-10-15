@@ -74,7 +74,14 @@ nonisolated enum SessionPersistence {
     /// a timestamp instead of being clobbered by the next save.
     static func load(from url: URL = SessionPersistence.fileURL,
                      queueBackup: (Data, URL) throws -> URL = backUpQueueStore) throws -> Store? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let descriptor = open(url.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW)
+        if descriptor < 0, errno == ENOENT { return nil }
+        guard descriptor >= 0 else { throw BoundedFileIO.posixError(at: url) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { throw BoundedFileIO.posixError(at: url) }
+        guard info.st_mode & S_IFMT == S_IFREG else { throw SessionPersistenceError.invalidStoreFile }
         try prepareDirectory(for: url)
         try protectFile(at: url)
         let backups = try FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(),
@@ -82,7 +89,7 @@ nonisolated enum SessionPersistence {
         for backup in backups where backup.lastPathComponent.hasPrefix("sessions.corrupt-") || backup.lastPathComponent.hasPrefix("sessions.queue-recovery-") {
             try protectFile(at: backup)
         }
-        let data = try Data(contentsOf: url)
+        let data = try handle.readToEnd() ?? Data()
         try checkVersion(in: data)
         let envelope: PersistedSessionsFile
         do {

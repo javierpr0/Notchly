@@ -60,7 +60,7 @@ Add the version section and comparison link to `CHANGELOG.md`, then run:
 bash scripts/release.sh 1.2.3
 ```
 
-The scripts require Swift/Python tests, the native terminal fixture and Debug/Release builds before packaging. The bundle version, ad-hoc signature, staged copy and DMG are verified. The result is `build-release/Notchly.dmg`; an optional second argument selects another build directory. The previous DMG is replaced only after the new image passes verification.
+The scripts require Swift/Python tests, the native terminal and permission-help fixtures and Debug/Release builds before packaging. The bundle version, ad-hoc signature, staged copy and DMG are verified. The result is `build-release/Notchly.dmg`; an optional second argument selects another build directory. The previous DMG is replaced only after the new image passes verification.
 
 Version control and publication are handled separately. CI uses the same packager and provides the generated appcast as an artifact for manual review and commit. Developer ID signing and notarization remain separate distribution work.
 
@@ -69,6 +69,12 @@ Version control and publication are handled separately. CI uses the same package
 Open Settings > History Privacy to control terminal output capture, command recording and zsh import independently. New installations start with all three off. Existing installations keep output and command capture; importing `~/.zsh_history` requires enabling it again.
 
 Disabling capture discards pending writes and keeps existing data. Erase history and commands clears Notchly logs, saved commands and their caches, and disables capture and import. It keeps sessions, queued prompts, recovery backups, visible terminal output and the shell's own history. Recovery backups have a separate delete action with confirmation.
+
+## File permissions
+
+Notchly does not request Full Disk Access at launch or probe other apps' private files. When a file operation fails, its error can offer permission help for that operation and path. Files and Folders is offered first; Full Disk Access is an explicit optional action only after a structured privacy-related denial. Ordinary Unix permission errors do not suggest it.
+
+Preview, history and denied zsh imports can be retried manually after changing permissions. Denied imports are not retried by opening another terminal. Permission help never restarts the app or reruns shell commands, Git operations or queued prompts.
 
 ## Keyboard Shortcuts
 
@@ -161,7 +167,7 @@ Añade la sección de versión y el enlace de comparación a `CHANGELOG.md`, des
 bash scripts/release.sh 1.2.3
 ```
 
-Los scripts exigen tests Swift/Python, el fixture nativo del terminal y builds Debug/Release antes de empaquetar. Se verifican la versión del bundle, la firma ad-hoc, la copia temporal y el DMG. El resultado queda en `build-release/Notchly.dmg`; el segundo argumento opcional permite otro directorio de build. El DMG anterior se sustituye solo cuando la imagen nueva pasa la verificación.
+Los scripts exigen tests Swift/Python, los fixtures nativos de terminal y ayuda de permisos y builds Debug/Release antes de empaquetar. Se verifican la versión del bundle, la firma ad-hoc, la copia temporal y el DMG. El resultado queda en `build-release/Notchly.dmg`; el segundo argumento opcional permite otro directorio de build. El DMG anterior se sustituye solo cuando la imagen nueva pasa la verificación.
 
 El versionado y la publicación se gestionan por separado. CI usa el mismo empaquetador y entrega el appcast generado como artefacto para revisión y commit manual. La firma Developer ID y notarización siguen como trabajo de distribución aparte.
 
@@ -170,6 +176,12 @@ El versionado y la publicación se gestionan por separado. CI usa el mismo empaq
 Abre Ajustes > Privacidad del historial para controlar por separado la captura de salida del terminal, el registro de comandos y la importación de zsh. En instalaciones nuevas los tres controles empiezan desactivados. Al actualizar se conserva la captura de salida y comandos; importar `~/.zsh_history` requiere activarlo otra vez.
 
 Desactivar descarta las escrituras pendientes y conserva los datos anteriores. Borrar historial y comandos elimina logs, comandos y sus cachés de Notchly, y desactiva captura e importación. Conserva sesiones, prompts de la cola, respaldos, salida visible del terminal y el historial propio del shell. Los respaldos de recuperación tienen una acción de borrado separada con confirmación.
+
+## Permisos de archivos
+
+Notchly no solicita acceso completo al disco al arrancar ni sondea archivos privados de otras apps. Si una operación de archivos falla, su error puede ofrecer ayuda para esa operación y ruta. Se ofrece primero Archivos y carpetas; el acceso completo al disco es una acción opcional y explícita tras una denegación estructurada compatible con privacidad. Los errores de permisos Unix no lo sugieren.
+
+Preview, historial e importaciones de zsh denegadas se pueden reintentar manualmente después de ajustar permisos. Abrir otra terminal no reintenta una importación denegada. La ayuda no reinicia la app ni vuelve a ejecutar comandos del shell, operaciones Git o prompts de la cola.
 
 ## Atajos de teclado
 

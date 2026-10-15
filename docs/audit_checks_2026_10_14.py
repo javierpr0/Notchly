@@ -105,7 +105,7 @@ print("CHECKPOINT_DIRECTORY=\(project.checkpointDirectory!)")
         store_sources.append(destination)
     store_sources.extend(ROOT / "Notchy" / name for name in (
         "StoredCommand.swift", "StaleFilePruner.swift", "ShellSafety.swift", "BoundedFileIO.swift", "CommandRetention.swift",
-        "PrivacyPreferences.swift", "PrivacyDataDeletion.swift", "AutocompleteEngine.swift", "AutocompleteRanker.swift",
+        "FileAccessIssue.swift", "PrivacyPreferences.swift", "PrivacyDataDeletion.swift", "AutocompleteEngine.swift", "AutocompleteRanker.swift",
     ))
     print(run_swift(stores, store_sources, r'''
 import Foundation
@@ -182,7 +182,7 @@ for stream in ["stdout", "stderr"] {
     previews = work / "previews"
     previews.mkdir()
     print(run_swift(previews, [ROOT / "Notchy" / name for name in (
-        "ShellSafety.swift", "BoundedFileIO.swift", "PreviewFileLoader.swift",
+        "ShellSafety.swift", "BoundedFileIO.swift", "PreviewFileLoader.swift", "FileAccessIssue.swift", "TerminalLinkPolicy.swift",
     )], r'''
 import Foundation
 import Darwin

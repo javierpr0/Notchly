@@ -12,6 +12,7 @@ nonisolated final class SessionHistoryManager: @unchecked Sendable {
     private var privacyEpoch: UUID
     private var privacyObserver: NSObjectProtocol?
     private let baseDir: URL
+    private let historyReader: (URL) throws -> Data
     private let queue = DispatchQueue(label: "com.notchly.SessionHistory")
     private let queueKey = DispatchSpecificKey<Bool>()
     private var terminateObserver: NSObjectProtocol?
@@ -24,8 +25,12 @@ nonisolated final class SessionHistoryManager: @unchecked Sendable {
     private var handleAccessOrder: [UUID] = []
 
     init(baseDir: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".notchly/history"),
-         privacy: PrivacyPreferences = .shared) {
+         privacy: PrivacyPreferences = .shared,
+         historyReader: @escaping (URL) throws -> Data = {
+             try BoundedFileIO.read(at: $0, maxBytes: maxFileSize, tail: true, privateFile: true)
+         }) {
         self.baseDir = baseDir
+        self.historyReader = historyReader
         self.privacy = privacy
         self.privacyEpoch = privacy.snapshot.historyEpoch
         privacyObserver = NotificationCenter.default.addObserver(forName: .notchlyPrivacyChanged, object: privacy, queue: nil) { [weak self] _ in
@@ -92,24 +97,33 @@ nonisolated final class SessionHistoryManager: @unchecked Sendable {
         }
     }
 
-    func readHistoryAsync(for sessionId: UUID, completion: @escaping (String) -> Void) {
+    func readHistoryAsync(for sessionId: UUID, completion: @escaping (Result<String, Error>) -> Void) {
         readHistoryAsync(for: [sessionId], completion: completion)
     }
 
-    func readHistoryAsync(for paneIds: [UUID], completion: @escaping (String) -> Void) {
+    func readHistoryAsync(for paneIds: [UUID], completion: @escaping (Result<String, Error>) -> Void) {
         let epoch = privacy.snapshot.historyEpoch
         queue.async { [self] in
             synchronizePrivacy()
-            guard epoch == privacyEpoch, !privacy.snapshot.isErasing else { DispatchQueue.main.async { completion("") }; return }
+            guard epoch == privacyEpoch, !privacy.snapshot.isErasing else { DispatchQueue.main.async { completion(.failure(CancellationError())) }; return }
             var parts: [String] = []
+            var failure: Error?
             for paneId in paneIds {
                 flushPending(for: paneId)
-                let data = (try? BoundedFileIO.read(at: logPath(for: paneId), maxBytes: Self.maxFileSize, tail: true, privateFile: true)) ?? Data()
-                let stripped = Self.stripAnsi(String(decoding: data, as: UTF8.self))
-                if !stripped.isEmpty { parts.append(stripped) }
+                do {
+                    let data = try historyReader(logPath(for: paneId))
+                    let stripped = Self.stripAnsi(String(decoding: data, as: UTF8.self))
+                    if !stripped.isEmpty { parts.append(stripped) }
+                } catch {
+                    let error = error as NSError
+                    if error.domain != NSPOSIXErrorDomain || error.code != Int(ENOENT) { failure = error }
+                }
             }
             let joined = parts.joined(separator: "\n────────\n")
-            DispatchQueue.main.async { completion(self.privacy.snapshot.historyEpoch == epoch ? joined : "") }
+            let result: Result<String, Error> = failure.map { .failure($0) } ?? .success(joined)
+            DispatchQueue.main.async {
+                completion(self.privacy.snapshot.historyEpoch == epoch ? result : .failure(CancellationError()))
+            }
         }
     }
 

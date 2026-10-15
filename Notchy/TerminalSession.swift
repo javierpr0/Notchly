@@ -42,15 +42,118 @@ nonisolated struct QueuedAgentTask: Identifiable, Codable, Equatable, Sendable {
 
 /// Pure state transitions for a per-session agent prompt queue.
 nonisolated struct AgentTaskQueue: Codable, Equatable, Sendable {
+    static let maxPending = 100
+    static let maxFinished = 100
+    static let maxPromptBytes = 64 * 1024
+    static let maxTotalPromptBytes = 4 * 1024 * 1024
+
+    enum Rejection: Equatable {
+        case emptyPrompt, promptTooLarge, pendingLimit, textLimit
+    }
+
     private(set) var tasks: [QueuedAgentTask] = []
+    private(set) var wasNormalized = false
 
     var pendingCount: Int { tasks.filter { $0.state == .queued }.count }
     var runningTask: QueuedAgentTask? { tasks.first { $0.state == .running } }
+    var totalPromptBytes: Int { tasks.reduce(0) { $0 + $1.prompt.utf8.count } }
+    var needsRecoveryBackup: Bool {
+        if wasNormalized { return true }
+        var recovered = self
+        recovered.recoverAfterRestart()
+        return recovered.tasks.count != tasks.count
+    }
 
-    mutating func enqueue(_ prompt: String, forPane paneId: UUID? = nil) {
-        let trimmed = ShellSafety.sanitizePastedText(prompt).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        tasks.append(QueuedAgentTask(prompt: trimmed, paneId: paneId))
+    init() {}
+
+    private enum CodingKeys: String, CodingKey { case tasks }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        var input = try container.nestedUnkeyedContainer(forKey: .tasks)
+        var pending: [QueuedAgentTask] = []
+        var finished: [QueuedAgentTask] = []
+        var running: QueuedAgentTask?
+        var pendingBytes = 0
+        var finishedBytes = 0
+        var decodedCount = 0
+        var positions: [UUID: Int] = [:]
+        while !input.isAtEnd {
+            var task = try input.decode(QueuedAgentTask.self)
+            decodedCount += 1
+            guard task.prompt.utf8.count <= Self.maxPromptBytes else { continue }
+            let clean = ShellSafety.sanitizePastedText(task.prompt).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty else { continue }
+            if clean != task.prompt { wasNormalized = true; task.prompt = clean }
+            guard running?.id != task.id,
+                  !pending.contains(where: { $0.id == task.id }),
+                  !finished.contains(where: { $0.id == task.id }) else { continue }
+            let bytes = task.prompt.utf8.count
+            switch task.state {
+            case .running:
+                if running == nil { running = task; positions[task.id] = decodedCount }
+            case .queued:
+                if pending.count < Self.maxPending && pendingBytes + bytes <= Self.maxTotalPromptBytes {
+                    pending.append(task)
+                    positions[task.id] = decodedCount
+                    pendingBytes += bytes
+                }
+            case .completed, .cancelled:
+                finished.append(task)
+                positions[task.id] = decodedCount
+                finishedBytes += bytes
+                while finished.count > Self.maxFinished || finishedBytes > Self.maxTotalPromptBytes {
+                    let removed = finished.removeFirst()
+                    finishedBytes -= removed.prompt.utf8.count
+                    positions.removeValue(forKey: removed.id)
+                }
+            }
+        }
+        let runningBytes = running?.prompt.utf8.count ?? 0
+        while pendingBytes + runningBytes > Self.maxTotalPromptBytes {
+            pendingBytes -= pending.removeLast().prompt.utf8.count
+        }
+        while pendingBytes + runningBytes + finishedBytes > Self.maxTotalPromptBytes {
+            finishedBytes -= finished.removeFirst().prompt.utf8.count
+        }
+        // Active work takes precedence over history when importing older stores.
+        tasks = ((running.map { [$0] } ?? []) + pending + finished)
+            .sorted { positions[$0.id, default: 0] < positions[$1.id, default: 0] }
+        wasNormalized = wasNormalized || tasks.count != decodedCount
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(tasks, forKey: .tasks)
+    }
+
+    func rejection(for prompt: String) -> Rejection? {
+        guard prompt.utf8.count <= Self.maxPromptBytes else { return .promptTooLarge }
+        let clean = ShellSafety.sanitizePastedText(prompt).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return .emptyPrompt }
+        guard pendingCount < Self.maxPending else { return .pendingLimit }
+        let activeBytes = tasks.filter { $0.state == .queued || $0.state == .running }
+            .reduce(0) { $0 + $1.prompt.utf8.count }
+        return activeBytes + clean.utf8.count <= Self.maxTotalPromptBytes ? nil : .textLimit
+    }
+
+    @discardableResult
+    mutating func enqueue(_ prompt: String, forPane paneId: UUID? = nil) -> Rejection? {
+        if let reason = rejection(for: prompt) { return reason }
+        let clean = ShellSafety.sanitizePastedText(prompt).trimmingCharacters(in: .whitespacesAndNewlines)
+        tasks.append(QueuedAgentTask(prompt: clean, paneId: paneId))
+        pruneFinished()
+        return nil
+    }
+
+    private mutating func pruneFinished() {
+        var finishedCount = tasks.filter { $0.state == .completed || $0.state == .cancelled }.count
+        var bytes = totalPromptBytes
+        while finishedCount > Self.maxFinished || bytes > Self.maxTotalPromptBytes {
+            guard let index = tasks.firstIndex(where: { $0.state == .completed || $0.state == .cancelled }) else { break }
+            bytes -= tasks.remove(at: index).prompt.utf8.count
+            finishedCount -= 1
+        }
     }
 
     mutating func submitNext(to endpoint: AgentQueueEndpoint, send: (String) -> Bool) -> QueuedAgentTask? {
@@ -67,27 +170,41 @@ nonisolated struct AgentTaskQueue: Codable, Equatable, Sendable {
 
     mutating func finishRunning(paneId: UUID, instanceId: UUID) -> QueuedAgentTask? {
         guard let index = tasks.firstIndex(where: { $0.state == .running && $0.paneId == paneId && $0.agentInstanceId == instanceId }) else { return nil }
-        tasks[index].state = .completed
-        return tasks[index]
+        var completed = tasks.remove(at: index)
+        completed.state = .completed
+        tasks.append(completed)
+        pruneFinished()
+        return completed
     }
 
     mutating func cancelRunning() -> QueuedAgentTask? {
         guard let index = tasks.firstIndex(where: { $0.state == .running }) else { return nil }
-        tasks[index].state = .cancelled
-        return tasks[index]
+        var cancelled = tasks.remove(at: index)
+        cancelled.state = .cancelled
+        tasks.append(cancelled)
+        pruneFinished()
+        return cancelled
     }
 
     mutating func cancelTasks(forPane paneId: UUID) {
-        for index in tasks.indices where tasks[index].paneId == paneId && [.queued, .running].contains(tasks[index].state) {
-            tasks[index].state = .cancelled
-        }
+        cancelTasks { $0.paneId == paneId && [.queued, .running].contains($0.state) }
     }
 
     mutating func recoverAfterRestart() {
-        for index in tasks.indices where tasks[index].state == .running || (tasks[index].state == .queued && tasks[index].paneId == nil) {
-            tasks[index].state = .cancelled
-        }
+        cancelTasks { $0.state == .running || ($0.state == .queued && $0.paneId == nil) }
     }
+
+    private mutating func cancelTasks(where shouldCancel: (QueuedAgentTask) -> Bool) {
+        let cancelled = tasks.filter(shouldCancel).map { task in
+            var task = task
+            task.state = .cancelled
+            return task
+        }
+        tasks.removeAll(where: shouldCancel)
+        tasks.append(contentsOf: cancelled)
+        pruneFinished()
+    }
+
 }
 
 nonisolated struct TerminalSession: Identifiable, Sendable {

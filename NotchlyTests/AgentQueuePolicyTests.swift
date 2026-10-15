@@ -141,9 +141,9 @@ final class AgentQueuePolicyTests: XCTestCase {
         var session = TerminalSession(projectName: "fixture")
         session.taskQueue = queue
         let restoredSession = TerminalSession(persisted: PersistedSession(from: session))
-        XCTAssertEqual(restoredSession.taskQueue.tasks.map(\.state), [.cancelled, .queued, .cancelled])
+        XCTAssertEqual(restoredSession.taskQueue.tasks.map(\.state), [.queued, .cancelled, .cancelled])
         restored.recoverAfterRestart()
-        XCTAssertEqual(restored.tasks.map(\.state), [.cancelled, .queued, .cancelled])
+        XCTAssertEqual(restored.tasks.map(\.state), [.queued, .cancelled, .cancelled])
         restored.cancelTasks(forPane: endpoint.paneId)
         XCTAssertEqual(restored.pendingCount, 0)
         let legacy = Data(#"{"tasks":[{"id":"00000000-0000-0000-0000-000000000001","prompt":"old","state":"queued"}]}"#.utf8)

@@ -1,25 +1,28 @@
-name: Tests
+name: Verification
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
-  test:
+  verify:
     runs-on: macos-15
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app
-
-      # The test target compiles the pure-logic sources directly, so it needs
-      # neither the app host nor SwiftTerm/Sparkle.
-      - name: Run unit tests
+      - name: Select Xcode 26.3 and install Metal
         run: |
-          xcodebuild test \
-            -project Notchy.xcodeproj \
-            -scheme NotchlyTests \
-            -destination "platform=macOS" \
-            CODE_SIGNING_REQUIRED=NO
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+
+      - name: Run tests, native fixture and both app builds
+        run: bash scripts/verify.sh "$RUNNER_TEMP/notchly-verification"

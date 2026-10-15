@@ -486,6 +486,15 @@ struct PanelContentView: View {
         showOpenCodeMenu = false
     }
 
+    private var queueRejectionMessage: String? {
+        switch sessionStore.activeSession?.taskQueue.rejection(for: queuedTaskDraft) {
+        case .promptTooLarge: return L10n.shared.queuePromptTooLarge
+        case .pendingLimit: return L10n.shared.queuePendingLimit
+        case .textLimit: return L10n.shared.queueTextLimit
+        case .emptyPrompt, nil: return nil
+        }
+    }
+
     private var taskQueueContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Task queue")
@@ -493,13 +502,20 @@ struct PanelContentView: View {
             if !sessionStore.canEnqueueTask {
                 Text(L10n.shared.queueNeedsAgent).font(.system(size: 11)).foregroundStyle(.secondary)
             }
+            if let backup = sessionStore.queueRecoveryBackupURL {
+                Text(L10n.shared.queueRecovered + "\n" + backup.path)
+                    .font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled)
+            }
             TextField("Prompt for agent", text: $queuedTaskDraft, axis: .vertical)
                 .lineLimit(2...4)
                 .textFieldStyle(.roundedBorder)
+            if let message = queueRejectionMessage {
+                Text(message).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
             Button("Add task") {
                 if sessionStore.enqueueTask(queuedTaskDraft) { queuedTaskDraft = "" }
             }
-            .disabled(!sessionStore.canEnqueueTask || queuedTaskDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(!sessionStore.canEnqueueTask || sessionStore.activeSession?.taskQueue.rejection(for: queuedTaskDraft) != nil)
 
             if let queue = sessionStore.activeSession?.taskQueue, !queue.tasks.isEmpty {
                 Divider()

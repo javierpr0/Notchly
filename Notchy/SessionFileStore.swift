@@ -23,7 +23,7 @@ nonisolated final class SessionFileStore: @unchecked Sendable {
         await withCheckedContinuation { continuation in
             queue.async {
                 continuation.resume(returning: Result {
-                    try SessionPersistence.load(from: self.url) ?? self.legacyDefaults.flatMap { SessionPersistence.legacyStore(in: $0) }
+                    try SessionPersistence.load(from: self.url) ?? self.legacyDefaults.flatMap { try SessionPersistence.legacyStore(in: $0, backupAt: self.url) }
                 })
             }
         }

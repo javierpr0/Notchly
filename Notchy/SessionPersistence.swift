@@ -42,6 +42,7 @@ nonisolated enum SessionPersistence {
     struct Store: Sendable {
         var sessions: [PersistedSession]
         var activeSessionId: UUID?
+        var queueRecoveryBackupURL: URL? = nil
     }
 
     static var fileURL: URL {
@@ -71,24 +72,30 @@ nonisolated enum SessionPersistence {
     /// Loads the store from disk. Returns nil when the file is missing or
     /// undecodable; an undecodable file is first backed up beside itself with
     /// a timestamp instead of being clobbered by the next save.
-    static func load(from url: URL = SessionPersistence.fileURL) throws -> Store? {
+    static func load(from url: URL = SessionPersistence.fileURL,
+                     queueBackup: (Data, URL) throws -> URL = backUpQueueStore) throws -> Store? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         try prepareDirectory(for: url)
         try protectFile(at: url)
         let backups = try FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(),
                                                                  includingPropertiesForKeys: nil)
-        for backup in backups where backup.lastPathComponent.hasPrefix("sessions.corrupt-") {
+        for backup in backups where backup.lastPathComponent.hasPrefix("sessions.corrupt-") || backup.lastPathComponent.hasPrefix("sessions.queue-recovery-") {
             try protectFile(at: backup)
         }
         let data = try Data(contentsOf: url)
         try checkVersion(in: data)
+        let envelope: PersistedSessionsFile
         do {
-            let envelope = try JSONDecoder().decode(PersistedSessionsFile.self, from: data)
-            return applyMigrations(envelope)
+            envelope = try JSONDecoder().decode(PersistedSessionsFile.self, from: data)
         } catch {
             try backUpCorruptFile(data, at: url)
             return nil
         }
+        var store = applyMigrations(envelope)
+        if envelope.sessions.contains(where: { $0.taskQueue?.needsRecoveryBackup == true }) {
+            store?.queueRecoveryBackupURL = try queueBackup(data, url)
+        }
+        return store
     }
 
     /// Reads the pre-file storage layout (`persistedSessions` data blob +
@@ -96,13 +103,19 @@ nonisolated enum SessionPersistence {
     /// returns nil when nothing was stored there.
     static func legacyStore(in defaults: UserDefaults,
                             sessionsKey: String = "persistedSessions",
-                            activeKey: String = "activeSessionId") -> Store? {
+                            activeKey: String = "activeSessionId",
+                            backupAt url: URL = SessionPersistence.fileURL) throws -> Store? {
         guard let data = defaults.data(forKey: sessionsKey) else { return nil }
         guard let sessions = try? JSONDecoder().decode([PersistedSession].self, from: data) else {
             return nil
         }
         let activeId = defaults.string(forKey: activeKey).flatMap(UUID.init(uuidString:))
-        return Store(sessions: sessions, activeSessionId: activeId)
+        var store = Store(sessions: sessions, activeSessionId: activeId)
+        if sessions.contains(where: { $0.taskQueue?.needsRecoveryBackup == true }) {
+            try prepareDirectory(for: url)
+            store.queueRecoveryBackupURL = try backUpQueueStore(data, at: url)
+        }
+        return store
     }
 
     // MARK: - Migration
@@ -160,6 +173,13 @@ nonisolated enum SessionPersistence {
         guard rename(temporary.path, url.path) == 0 else {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
+    }
+
+    private static func backUpQueueStore(_ data: Data, at url: URL) throws -> URL {
+        let backupURL = url.deletingLastPathComponent()
+            .appendingPathComponent("sessions.queue-recovery-\(UUID().uuidString).json")
+        try writePrivateData(data, to: backupURL)
+        return backupURL
     }
 
     private static func backUpCorruptFile(_ data: Data, at url: URL) throws {

@@ -6,60 +6,62 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+  verification:
+    uses: ./.github/workflows/tests.yml
 
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app
+  build:
+    needs: verification
+    permissions:
+      contents: write
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode 26.3 and install Metal
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -downloadComponent MetalToolchain
 
       - name: Extract version from tag
         id: version
         run: |
           TAG="${GITHUB_REF_NAME}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a release tag vMAJOR.MINOR.PATCH"
+            exit 1
+          fi
           VERSION="${TAG#v}"
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-
-      - name: Resolve dependencies
-        run: xcodebuild -project Notchy.xcodeproj -scheme Notchy -resolvePackageDependencies
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Build Release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           xcodebuild -project Notchy.xcodeproj \
             -scheme Notchy \
             -configuration Release \
             -derivedDataPath build-release \
             -destination "generic/platform=macOS" \
-            MARKETING_VERSION="${{ steps.version.outputs.version }}" \
-            CURRENT_PROJECT_VERSION="${{ steps.version.outputs.version }}" \
+            -disableAutomaticPackageResolution \
+            -onlyUsePackageVersionsFromResolvedFile \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$VERSION" \
             CODE_SIGN_IDENTITY="-" \
             CODE_SIGNING_REQUIRED=NO \
-            SWIFT_STRICT_CONCURRENCY=minimal \
             build
 
       - name: Re-sign embedded frameworks
         run: |
           APP_PATH="build-release/Build/Products/Release/Notchly.app"
-          find "$APP_PATH/Contents/Frameworks" -type f -perm +111 -o -name "*.dylib" | while read -r binary; do
-            codesign --force --sign - --timestamp=none "$binary" 2>/dev/null || true
-          done
-          find "$APP_PATH/Contents/Frameworks" -name "*.framework" -type d | while read -r fw; do
-            codesign --force --sign - --deep --timestamp=none "$fw" 2>/dev/null || true
-          done
-          find "$APP_PATH/Contents/Frameworks" -name "*.app" -type d | while read -r subapp; do
-            codesign --force --sign - --deep --timestamp=none "$subapp" 2>/dev/null || true
-          done
-          find "$APP_PATH/Contents/Frameworks" -name "*.xpc" -type d | while read -r xpc; do
-            codesign --force --sign - --deep --timestamp=none "$xpc" 2>/dev/null || true
-          done
           codesign --force --sign - --deep --timestamp=none "$APP_PATH"
+          codesign --verify --deep --strict "$APP_PATH"
 
       - name: Create DMG
         run: |
@@ -79,39 +81,34 @@ jobs:
             echo "sign_update not found"
             exit 1
           fi
-          echo "sign_update=$SIGN_UPDATE" >> $GITHUB_OUTPUT
+          echo "sign_update=$SIGN_UPDATE" >> "$GITHUB_OUTPUT"
 
       - name: Sign update with EdDSA
         id: sign
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          SIGN_UPDATE: ${{ steps.sparkle.outputs.sign_update }}
         run: |
           if [ -z "$SPARKLE_PRIVATE_KEY" ]; then
             echo "SPARKLE_PRIVATE_KEY secret is not set"
             exit 1
           fi
+          umask 077
           KEY_FILE=$(mktemp)
-          echo "$SPARKLE_PRIVATE_KEY" > "$KEY_FILE"
-          SIGNATURE_LINE=$("${{ steps.sparkle.outputs.sign_update }}" -f "$KEY_FILE" Notchly.dmg)
-          rm -f "$KEY_FILE"
-          echo "signature_line=$SIGNATURE_LINE" >> $GITHUB_OUTPUT
+          trap 'rm -f "$KEY_FILE"' EXIT
+          printf '%s\n' "$SPARKLE_PRIVATE_KEY" > "$KEY_FILE"
+          SIGNATURE_LINE=$("$SIGN_UPDATE" -f "$KEY_FILE" Notchly.dmg)
+          echo "signature_line=$SIGNATURE_LINE" >> "$GITHUB_OUTPUT"
           FILE_SIZE=$(stat -f%z Notchly.dmg)
-          echo "file_size=$FILE_SIZE" >> $GITHUB_OUTPUT
-
-      - name: Create Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create "${{ steps.version.outputs.tag }}" Notchly.dmg \
-            --title "Notchly ${{ steps.version.outputs.tag }}" \
-            --generate-notes
+          echo "file_size=$FILE_SIZE" >> "$GITHUB_OUTPUT"
 
       - name: Update appcast.xml
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          FILE_SIZE: ${{ steps.sign.outputs.file_size }}
+          SIGNATURE_LINE: ${{ steps.sign.outputs.signature_line }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          TAG="${{ steps.version.outputs.tag }}"
-          FILE_SIZE="${{ steps.sign.outputs.file_size }}"
-          SIGNATURE_LINE='${{ steps.sign.outputs.signature_line }}'
           DMG_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/Notchly.dmg"
           PUB_DATE=$(date -u "+%a, %d %b %Y %H:%M:%S +0000")
           RELEASE_NOTES_URL="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
@@ -124,15 +121,19 @@ jobs:
             --signature-line "$SIGNATURE_LINE" \
             --release-notes-url "$RELEASE_NOTES_URL"
 
-      - name: Commit appcast.xml
+      - name: Upload appcast for manual review and commit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appcast-${{ steps.version.outputs.tag }}
+          path: appcast.xml
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout main
-          git add appcast.xml
-          if git diff --cached --quiet; then
-            echo "No appcast changes to commit"
-          else
-            git commit -m "chore: update appcast for ${{ steps.version.outputs.tag }}"
-            git push origin main
-          fi
+          gh release create "$TAG" Notchly.dmg \
+            --verify-tag --title "Notchly $TAG" \
+            --generate-notes

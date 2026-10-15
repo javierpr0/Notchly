@@ -169,17 +169,70 @@ final class SessionPersistenceTests: XCTestCase {
         suite.set(data, forKey: "persistedSessions")
         suite.set(sessions[0].id.uuidString, forKey: "activeSessionId")
 
-        let legacy = SessionPersistence.legacyStore(in: suite)
+        let legacy = try SessionPersistence.legacyStore(in: suite)
         XCTAssertEqual(legacy?.sessions.count, 2)
         XCTAssertEqual(legacy?.activeSessionId, sessions[0].id)
     }
 
-    func testLegacyStoreReturnsNilWithoutStoredDataOrWithGarbage() {
+    func testLegacyStoreReturnsNilWithoutStoredDataOrWithGarbage() throws {
         let suite = UserDefaults(suiteName: "legacy-test-\(UUID().uuidString)")!
-        XCTAssertNil(SessionPersistence.legacyStore(in: suite))
+        XCTAssertNil(try SessionPersistence.legacyStore(in: suite))
 
         suite.set(Data("garbage".utf8), forKey: "persistedSessions")
-        XCTAssertNil(SessionPersistence.legacyStore(in: suite),
+        XCTAssertNil(try SessionPersistence.legacyStore(in: suite),
                      "undecodable legacy blobs are not worth migrating — start fresh")
     }
+    private func oversizedQueueStore() throws -> Data {
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            PersistedSessionsFile(sessions: sampleSessions(), activeSessionId: nil))) as? [String: Any])
+        var sessions = try XCTUnwrap(object["sessions"] as? [[String: Any]])
+        sessions[0]["taskQueue"] = ["tasks": (0..<150).map {
+            ["id": UUID().uuidString, "prompt": "original \($0)", "state": "queued", "paneId": UUID().uuidString]
+        }]
+        object["sessions"] = sessions
+        return try JSONSerialization.data(withJSONObject: object)
+    }
+
+    func testOversizedDiskQueueIsBackedUpPrivatelyBeforeSavingNormalizedStore() throws {
+        let original = try oversizedQueueStore()
+        try original.write(to: fileURL)
+        let store = try XCTUnwrap(SessionPersistence.load(from: fileURL))
+        let backup = try XCTUnwrap(store.queueRecoveryBackupURL)
+        XCTAssertEqual(try Data(contentsOf: fileURL), original)
+        XCTAssertEqual(try Data(contentsOf: backup), original)
+        XCTAssertEqual(store.sessions.first?.taskQueue?.pendingCount, 100)
+        XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: backup.path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: workDir.path)[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+        try SessionPersistence.save(store.sessions, activeSessionId: store.activeSessionId, to: fileURL)
+        XCTAssertNil(try SessionPersistence.load(from: fileURL)?.queueRecoveryBackupURL)
+        XCTAssertEqual(try Data(contentsOf: backup), original)
+    }
+
+    func testQueueBackupFailurePropagatesAndPreservesOriginal() throws {
+        let original = try oversizedQueueStore()
+        try original.write(to: fileURL)
+        XCTAssertThrowsError(try SessionPersistence.load(from: fileURL, queueBackup: { data, url in
+            XCTAssertEqual(data, original)
+            XCTAssertEqual(url, self.fileURL)
+            throw CocoaError(.fileWriteNoPermission)
+        }))
+        XCTAssertEqual(try Data(contentsOf: fileURL), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: workDir.path), ["sessions.json"])
+    }
+
+    func testOversizedLegacyDefaultsAreBackedUpBeforeMigration() throws {
+        let suiteName = "queue-legacy-\(UUID().uuidString)"
+        let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { suite.removePersistentDomain(forName: suiteName) }
+        let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: oversizedQueueStore()) as? [String: Any])
+        let original = try JSONSerialization.data(withJSONObject: XCTUnwrap(envelope["sessions"]))
+        suite.set(original, forKey: "persistedSessions")
+        let store = try XCTUnwrap(SessionPersistence.legacyStore(in: suite, backupAt: fileURL))
+        let backup = try XCTUnwrap(store.queueRecoveryBackupURL)
+        XCTAssertEqual(try Data(contentsOf: backup), original)
+        XCTAssertEqual(suite.data(forKey: "persistedSessions"), original)
+        XCTAssertEqual(store.sessions.first?.taskQueue?.pendingCount, 100)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+    }
+
 }

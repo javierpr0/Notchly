@@ -121,9 +121,10 @@ La auditoría inicial registró seis hallazgos de prioridad alta y siete de fiab
 
 - [x] Confirmar el plan de la primera tanda: autorizado por el usuario el 14 de octubre de 2026. Sin commits.
 - [x] Corregir Sparkle, permisos de sesiones, directorios de checkpoints, identidad de worktrees, runner de procesos, versiones futuras y appcast con tests.
-- [ ] Confirmar y corregir destinatario, entrega, recuperación y retención de tareas de la cola.
+- [x] Confirmar y corregir destinatario, entrega, recuperación y retención de tareas de la cola.
 - [x] Corregir límites de almacenamiento, cachés y operaciones bloqueantes de UI; comparar mediciones antes y después.
-- [ ] Resolver rutas de pegado y previews, acordar políticas de OSC 52, URL y confianza; mejorar CI y distribución.
+- [x] Resolver rutas de pegado y previews, acordar políticas de OSC 52, URL y confianza; mejorar CI y distribución.
+- [ ] Verificar CI hospedado y protección de ramas tras subir los cambios; Developer ID/notarización y mediciones gráficas quedan fuera de estas tandas.
 
 ### Primera tanda autorizada
 
@@ -208,3 +209,16 @@ La configuración se aprueba por ruta canónica y SHA-256 de los bytes exactos l
 Resultado de la quinta tanda: 228 tests Swift y nueve Python pasan. Debug/Release secuenciales, sin nuevos warnings. Fixture con SwiftTerm real, ocho callbacks y PTY de envío/resize correctos. OSC 52 bloqueado explícitamente, allowlist aplicada al delegado real y confianza por huella con revalidación. Se corrigió en el informe la interpretación inicial del puente OSC 52 en macOS 1.12.0. Diff y seguridad revisados para el commit autorizado; sin push.
 
 Revisión final de contexto: el caller comprueba también presencia del panel, estado despierto y generación del modelo antes de pedir/aplicar configuración, con regresión de cierre, reinicio y sleep durante aprobación.
+
+
+### Sexta tanda autorizada
+
+El usuario confirmó 100 pendientes, una tarea en curso, 100 finalizadas, 64 KiB por prompt y 4 MiB de texto total por cola. Se rechaza el exceso sin truncar ni borrar el borrador; se retira primero el historial finalizado antiguo. Las colas anteriores se respaldan con permisos privados antes de aplicar los límites, priorizando la tarea en curso y las primeras pendientes válidas. La restauración conserva la cancelación sin replay. El appcast se entregará como artefacto, sin commit/push automático del workflow. Commit local de esta tanda autorizado.
+
+- [x] Cubrir límites UTF-8, FIFO, presupuesto compartido, transiciones y carga/restauración con regresiones y carga de 10.000 tareas.
+- [x] Acotar la cola y comunicar rechazo conservando el borrador. Respaldar originales antes de normalizar disco/UserDefaults, mostrar ubicación y fallar sin sobrescribir ante errores.
+- [x] Compartir verificación secuencial de Swift, Python, Debug/Release y fixture nativo entre PR/main y tags, con dependencias bloqueadas y permisos mínimos.
+- [x] Condicionar releases al éxito de verificación; entregar appcast como artefacto y eliminar Git de escritura automatizado.
+- [x] Ejecutar verificaciones completas, revisar seguridad/diff, documentar límites y verificar identidad antes del commit autorizado.
+
+Resultado de la sexta tanda: 241 tests Swift y 14 Python, fixture nativo y builds Debug/Release correctos también desde DerivedData limpio. Retención y rechazo atómico, respaldo privado y recuperación sin replay cubiertos; 10.000 finalizaciones mantienen 100 registros. Actionlint 1.7.12, sintaxis shell y firma estricta pasan. Avisos de recursos SwiftTerm con Xcode 27 documentados y sin supresión. Seguridad/diff revisados, sin nuevas consultas de datos. Identidad global, local y efectiva comprobada para el commit autorizado; sin push. CI hospedado y reglas de rama pendientes de comprobar tras subir los cambios.

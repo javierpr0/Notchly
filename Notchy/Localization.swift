@@ -53,6 +53,11 @@ final class L10n {
     var settings: String { isSpanish ? "Ajustes" : "Settings" }
     var queueNeedsAgent: String { isSpanish ? "Inicia Claude u OpenCode desde Notchly para usar la cola." : "Start Claude or OpenCode from Notchly to use the queue." }
 
+    var queuePromptTooLarge: String { isSpanish ? "El prompt supera 64 KiB. Se conserva el borrador." : "The prompt exceeds 64 KiB. Your draft is preserved." }
+    var queuePendingLimit: String { isSpanish ? "La cola ya tiene 100 pendientes. Se conserva el borrador." : "The queue already has 100 pending tasks. Your draft is preserved." }
+    var queueTextLimit: String { isSpanish ? "Las tareas activas alcanzan el límite de 4 MiB. Se conserva el borrador." : "Active tasks reach the 4 MiB limit. Your draft is preserved." }
+    var queueRecovered: String { isSpanish ? "Se aplicaron límites a una cola antigua. Los prompts originales están respaldados en:" : "Limits were applied to an older queue. The original prompts are backed up at:" }
+
     var launchClaude: String { isSpanish ? "Iniciar Claude" : "Launch Claude" }
     var launchOpenCode: String { isSpanish ? "Iniciar opencode" : "Launch opencode" }
     var continueLastSession: String { isSpanish ? "Continuar última sesión" : "Continue last session" }

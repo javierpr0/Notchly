@@ -132,6 +132,7 @@ class SessionStore {
     /// UserDefaults blob.
     private var hasMigratedLegacyStore = false
     private var persistenceIsReadOnly = false
+    var queueRecoveryBackupURL: URL?
     /// Overlay owners keeping the panel open across resign-key. Views report
     /// through `setDialogVisible(_:owner:)` instead of writing a shared Bool.
     private var dialogRegistry = DialogVisibilityRegistry()
@@ -208,8 +209,8 @@ class SessionStore {
         let id = sessionId ?? activeSessionId
         guard let id, let index = sessions.firstIndex(where: { $0.id == id }),
               let endpoint = TerminalManager.shared.agentEndpoint(for: sessions[index].focusedPaneId),
-              endpoint.phase != .stopped, AgentPromptPolicy.packet(for: prompt) != nil else { return false }
-        sessions[index].taskQueue.enqueue(prompt, forPane: endpoint.paneId)
+              endpoint.phase != .stopped else { return false }
+        guard sessions[index].taskQueue.enqueue(prompt, forPane: endpoint.paneId) == nil else { return false }
         startNextQueuedTaskIfPossible(for: id)
         persistSessions()
         NotificationCenter.default.post(name: .NotchyNotchStatusChanged, object: nil)
@@ -296,6 +297,7 @@ class SessionStore {
             persistenceIsReadOnly = true
             logger.error("Session store preserved without modification: \(error.localizedDescription)")
         case .success(let loaded):
+            queueRecoveryBackupURL = loaded?.queueRecoveryBackupURL
             guard let loaded, !loaded.sessions.isEmpty else { return }
             let requested = sessions
             let selected = activeSessionId

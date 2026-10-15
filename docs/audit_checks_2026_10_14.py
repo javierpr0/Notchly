@@ -42,9 +42,14 @@ let pane = session.focusedPaneId
 let endpoint = AgentQueueEndpoint(paneId: pane, instanceId: UUID(), phase: .ready,
     snapshot: AgentPromptSnapshot(processVerified: true, processRunning: true, bracketedPaste: true,
                                   emptyPrompt: true, working: false, waiting: false, body: "fixture"))
+func persistAndDeliver(_ session: inout TerminalSession, to endpoint: AgentQueueEndpoint, file: URL) throws -> QueuedAgentTask? {
+    guard let intent = session.prepareQueuedDelivery(to: endpoint) else { return nil }
+    try SessionPersistence.save([PersistedSession(from: session)], activeSessionId: session.id, to: file)
+    guard session.finishQueuedDelivery(intent, persisted: true, to: endpoint, send: { _ in true }) else { return nil }
+    return session.taskQueue.tasks.first { $0.id == intent.task.id }
+}
 session.taskQueue.enqueue("printf AUDIT_PROMPT_REACHED_SHELL", forPane: pane)
-_ = session.taskQueue.submitNext(to: endpoint) { _ in true }
-try SessionPersistence.save([PersistedSession(from: session)], activeSessionId: session.id, to: store)
+let firstDelivery = try persistAndDeliver(&session, to: endpoint, file: store)!
 let dirAttrs = try fm.attributesOfItem(atPath: store.deletingLastPathComponent().path)
 let attrs = try fm.attributesOfItem(atPath: store.path)
 print("SESSION_DIRECTORY_MODE=\(String((dirAttrs[.posixPermissions] as! NSNumber).intValue, radix: 8))")
@@ -53,7 +58,10 @@ let loaded = try SessionPersistence.load(from: store)!
 var restored = TerminalSession(persisted: loaded.sessions[0])
 restored.taskQueue.enqueue("second fixture", forPane: pane)
 print("QUEUE_RUNNING_CANCELLED_AFTER_RESTORE=\(restored.taskQueue.tasks.first?.state == .cancelled)")
-print("QUEUE_PENDING_CAN_SUBMIT=\(restored.taskQueue.submitNext(to: endpoint, send: { _ in true }) != nil)")
+let nextDelivery = try persistAndDeliver(&restored, to: endpoint, file: store)
+print("QUEUE_PENDING_CAN_SUBMIT=\(nextDelivery != nil)")
+print("QUEUE_CRASH_DOES_NOT_REPLAY=\(nextDelivery?.id != firstDelivery.id)")
+print("QUEUE_UNCERTAIN_PROMPT_RETRYABLE=\(restored.taskQueue.retryPrompt(for: firstDelivery.id) == firstDelivery.prompt)")
 let future = root.appendingPathComponent("future.json")
 var envelope = PersistedSessionsFile(sessions: [PersistedSession(from: session)], activeSessionId: session.id)
 envelope.version = 999
@@ -69,9 +77,10 @@ do {
 } catch { print("FUTURE_VERSION_OVERWRITE_BLOCKED=true") }
 print("FUTURE_BYTES_PRESERVED=\(try Data(contentsOf: future) == futureBytes)")
 let unsafe = "a\u{001b}[201~\nb"
-var queue = AgentTaskQueue()
-queue.enqueue(unsafe, forPane: pane)
-let prompt = queue.submitNext(to: endpoint, send: { _ in true })!.prompt
+var unsafeSession = TerminalSession(projectName: "unsafe fixture")
+unsafeSession.splitRoot = .pane(id: pane, workingDirectory: root.path)
+unsafeSession.taskQueue.enqueue(unsafe, forPane: pane)
+let prompt = try persistAndDeliver(&unsafeSession, to: endpoint, file: root.appendingPathComponent("unsafe.json"))!.prompt
 print("QUEUED_PROMPT_RETAINS_ESC=\(prompt.contains("\u{001b}")); RETAINS_NEWLINE=\(prompt.contains("\n"))")
 let project = TerminalSession(projectName: "fixture", projectPath: "/tmp/fixture/project")
 print("CHECKPOINT_DIRECTORY=\(project.checkpointDirectory!)")

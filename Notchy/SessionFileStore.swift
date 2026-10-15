@@ -7,7 +7,7 @@ nonisolated final class SessionFileStore: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.notchly.SessionPersistence")
     private let lock = NSLock()
     private var pending: (SessionPersistence.Store, @Sendable (Result<Void, Error>) -> Void)?
-    private var scheduled = false
+    private var scheduledDrainId: UUID?
     private let writer: (SessionPersistence.Store, URL) throws -> Void
 
     init(url: URL = SessionPersistence.fileURL, legacyDefaults: UserDefaults? = .standard,
@@ -32,25 +32,35 @@ nonisolated final class SessionFileStore: @unchecked Sendable {
     func save(_ snapshot: SessionPersistence.Store, completion: @escaping @Sendable (Result<Void, Error>) -> Void) {
         lock.lock()
         pending = (snapshot, completion)
-        let start = !scheduled
-        scheduled = true
+        if scheduledDrainId == nil {
+            let id = UUID()
+            scheduledDrainId = id
+            queue.async { self.drain(id) }
+        }
         lock.unlock()
-        if start { queue.async { self.drain() } }
+    }
+
+    func saveDurably(_ snapshot: SessionPersistence.Store,
+                     completion: @escaping @Sendable (Result<Void, Error>) -> Void) {
+        lock.lock()
+        // Invalidate older coalesced work. Later snapshots must run after this barrier.
+        pending = nil
+        scheduledDrainId = nil
+        queue.async {
+            completion(Result { try self.writer(snapshot, self.url) })
+        }
+        lock.unlock()
     }
 
     func flushSync() { queue.sync {} }
 
-    private func drain() {
-        while true {
-            lock.lock()
-            guard let next = pending else {
-                scheduled = false
-                lock.unlock()
-                return
-            }
-            pending = nil
-            lock.unlock()
-            next.1(Result { try writer(next.0, url) })
-        }
+    private func drain(_ id: UUID) {
+        lock.lock()
+        guard scheduledDrainId == id else { lock.unlock(); return }
+        let next = pending
+        pending = nil
+        scheduledDrainId = nil
+        lock.unlock()
+        if let next { next.1(Result { try writer(next.0, url) }) }
     }
 }

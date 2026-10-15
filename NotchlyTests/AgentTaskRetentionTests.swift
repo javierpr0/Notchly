@@ -14,10 +14,10 @@ final class AgentTaskRetentionTests: XCTestCase {
         let before = queue
         XCTAssertEqual(queue.enqueue("rejected", forPane: endpoint.paneId), .pendingLimit)
         XCTAssertEqual(queue, before)
-        XCTAssertEqual(queue.submitNext(to: endpoint) { _ in true }?.prompt, "prompt 0")
+        XCTAssertEqual(queue.submitForTesting(to: endpoint) { _ in true }?.prompt, "prompt 0")
         XCTAssertNil(queue.enqueue("next", forPane: endpoint.paneId))
         XCTAssertEqual(queue.pendingCount, 100)
-        XCTAssertNil(queue.submitNext(to: endpoint) { _ in XCTFail("second running task"); return true })
+        XCTAssertNil(queue.submitForTesting(to: endpoint) { _ in XCTFail("second running task"); return true })
     }
 
     func testUTF8LimitAndSanitizingDoNotTruncatePrompts() {
@@ -47,7 +47,7 @@ final class AgentTaskRetentionTests: XCTestCase {
         var queue = AgentTaskQueue()
         let prompt = String(repeating: "a", count: 65536)
         for _ in 0..<64 { queue.enqueue(prompt, forPane: endpoint.paneId) }
-        let oldest = queue.submitNext(to: endpoint) { _ in true }!
+        let oldest = queue.submitForTesting(to: endpoint) { _ in true }!
         _ = queue.finishRunning(paneId: endpoint.paneId, instanceId: endpoint.instanceId)
         let active = queue.tasks.filter { $0.state == .queued }.map(\.id)
         XCTAssertNil(queue.enqueue("replacement", forPane: endpoint.paneId))
@@ -61,7 +61,7 @@ final class AgentTaskRetentionTests: XCTestCase {
         var queue = AgentTaskQueue()
         for i in 0..<10000 {
             XCTAssertNil(queue.enqueue("prompt \(i)", forPane: endpoint.paneId))
-            XCTAssertNotNil(queue.submitNext(to: endpoint) { _ in true })
+            XCTAssertNotNil(queue.submitForTesting(to: endpoint) { _ in true })
             XCTAssertNotNil(queue.finishRunning(paneId: endpoint.paneId, instanceId: endpoint.instanceId))
         }
         XCTAssertEqual(queue.tasks.count, 100)
@@ -78,7 +78,7 @@ final class AgentTaskRetentionTests: XCTestCase {
         XCTAssertTrue(queue.tasks.allSatisfy { $0.state == .cancelled && $0.prompt.hasPrefix("cancel") })
         let endpoint = readyAgentEndpoint(paneId: pane)
         queue.enqueue("running", forPane: pane)
-        _ = queue.submitNext(to: endpoint) { _ in true }
+        _ = queue.submitForTesting(to: endpoint) { _ in true }
         queue.recoverAfterRestart()
         XCTAssertEqual(queue.tasks.count, 100)
         XCTAssertEqual(queue.tasks.last?.prompt, "running")
@@ -89,7 +89,7 @@ final class AgentTaskRetentionTests: XCTestCase {
         let endpoint = readyAgentEndpoint()
         var queue = AgentTaskQueue()
         queue.enqueue("running", forPane: endpoint.paneId)
-        let running = queue.submitNext(to: endpoint) { _ in true }!
+        let running = queue.submitForTesting(to: endpoint) { _ in true }!
         let history = (0..<100).map { QueuedAgentTask(prompt: "old \($0)", state: .completed) }
         queue = try decode([running] + history)
         _ = queue.finishRunning(paneId: endpoint.paneId, instanceId: endpoint.instanceId)

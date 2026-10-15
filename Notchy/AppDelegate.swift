@@ -31,7 +31,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     func applicationWillTerminate(_ notification: Notification) {
         stopHoverTracking()
-        sessionStore.saveSessions()
+        sessionStore.saveSessions(terminating: true)
         UserDefaults.standard.synchronize()
         if let monitor = hotkeyMonitor {
             NSEvent.removeMonitor(monitor)

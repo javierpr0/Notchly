@@ -222,3 +222,39 @@ El usuario confirmó 100 pendientes, una tarea en curso, 100 finalizadas, 64 KiB
 - [x] Ejecutar verificaciones completas, revisar seguridad/diff, documentar límites y verificar identidad antes del commit autorizado.
 
 Resultado de la sexta tanda: 241 tests Swift y 14 Python, fixture nativo y builds Debug/Release correctos también desde DerivedData limpio. Retención y rechazo atómico, respaldo privado y recuperación sin replay cubiertos; 10.000 finalizaciones mantienen 100 registros. Actionlint 1.7.12, sintaxis shell y firma estricta pasan. Avisos de recursos SwiftTerm con Xcode 27 documentados y sin supresión. Seguridad/diff revisados, sin nuevas consultas de datos. Identidad global, local y efectiva comprobada para el commit autorizado; sin push. CI hospedado y reglas de rama pendientes de comprobar tras subir los cambios.
+
+
+### Revisión de pendientes después de la sexta tanda
+
+Revisión previa a la séptima tanda, posteriormente autorizada por el usuario. Se revisaron el informe, los workflows, los scripts locales y los flujos de cola/persistencia/privacidad. Las correcciones originales A01-A13 están implementadas; permanecen límites de recuperación, distribución y verificación en vivo. No se ejecutaron scripts de release ni operaciones Git de escritura en esta revisión.
+
+Prioridad alta: evitar reenvíos automáticos tras una caída. `SessionStore.startNextQueuedTaskIfPossible` envía antes del guardado diferido. Un fixture con el modelo y persistencia reales conserva `queued` en disco, envía a un transporte simulado, omite el guardado posterior y restaura: memoria `running`, disco restaurado `queued`, dos entregas simuladas. Evidencia temporal: `/tmp/notchly-audit-pending-review.log`. Es una reproducción de la ventana de persistencia ya documentada en la segunda tanda, sin agentes reales.
+
+Prioridad alta antes de distribuir: `scripts/release.sh` conserva commit automático, push, pull con rebase y borrado/recreación de tags/releases bajo `--force`. `scripts/build-dmg.sh` no exige la verificación común, no fija versiones desde el lockfile e ignora fallos de firma de componentes. La sexta tanda endureció los workflows, no estas vías locales. La recomendación es convertir release.sh en preparación/validación sin mutaciones Git ni publicación y alinear build-dmg.sh con los requisitos de CI. Este cambio de flujo debe confirmarse antes de implementarlo.
+
+#### Séptima tanda autorizada: recuperación conservadora de la cola
+
+- [x] Confirmar la política: autorizado por el usuario. Ante entrega incierta, cancelar y permitir reintento manual. Puede quedar sin enviar una tarea si la app cae entre registrar la intención y transmitirla; no se promete ejecución exactamente una vez sin ACK del agente.
+- [x] Añadir una intención de envío persistida y confirmada antes de tocar la PTY, fuera del hilo principal e independiente del debounce/coalescing de snapshots ordinarios.
+- [x] Si falla la persistencia o el almacén está en modo de solo lectura, no transmitir. Revalidar sesión, panel, instancia y disponibilidad tras la escritura asíncrona.
+- [x] Recuperar toda entrega incierta sin reenvío automático y sin cambiar el destino ni perder el prompt.
+- [x] Probar caída antes/después de la escritura y del envío, escritura fallida o bloqueada, cierre/reinicio/cancelación durante la espera y ausencia de confirmación. Comprobar que MainActor sigue respondiendo.
+- [x] Ejecutar suite Swift/Python, fixture nativo, builds Debug/Release y revisión automática de seguridad, sin agentes reales ni publicaciones.
+
+#### Tandas posteriores, por prioridad
+
+- [ ] Alta antes de release: alinear los scripts locales con CI; probar con ejecutores simulados que un fallo de test/build/firma bloquea el empaquetado y que no se invocan commit, push, rebase o borrado de tags/releases.
+- [ ] Alta antes de release: verificar CI hospedado y reglas de rama sobre el commit subido; firma Developer ID, notarización y prueba de actualización Sparkle con app/feed de ensayo. Depende de identidad y configuración de distribución. Esta revisión no comprueba configuración remota ni certificados.
+- [ ] Media: acordar controles de captura de historial, importación de zsh y borrado de datos. Preservar respaldos de recuperación hasta confirmar su eliminación. FDA sigue siendo opcional; evaluar pedirlo solo cuando una operación lo requiera.
+- [ ] Media: medir apertura fría/caliente, latencias de menú/paleta, CPU, RSS y repaints con panel oculto/visible y salida sostenida; verificar visualmente el contenido al reabrir. Corregir únicamente regresiones demostradas.
+- [ ] Baja: conciliar el checkbox antiguo de symlinks del menú con las protecciones ya implementadas; no asumir un nuevo bypass. Mantener refactors de constantes y microoptimización de fuzzy match detrás de evidencia de coste.
+
+Implementación prevista: reserva `running` con fase opcional `preparing` antes del guardado, `sent` al transmitir y `uncertain` al recuperar/cancelar una entrega. Se conserva el esquema aditivo y la recuperación conservadora en versiones previas. Una preparación global limita snapshots durables pendientes. El writer serial invalida guardados ordinarios anteriores y confirma cada escritura durable, preservando el orden de los posteriores. Fallos de escritura pausan la entrega automática hasta una nueva acción manual. El reintento lleva el prompt al borrador y requiere pulsar Añadir.
+
+Ajuste de verificación: la primera pasada detectó una aserción antigua que esperaba la tarea cancelada al principio. La retención mueve las finalizadas al final desde la sexta tanda; se corrige la aserción para comprobar la entrega incierta en esa posición, manteniendo las expectativas FIFO de las pendientes. Se añaden casos de múltiples confirmaciones durables y cancelación de 101 tareas activas para conservar la tarea incierta más reciente.
+
+Revisión de UI: `saveSessions()` también se llama al terminar de reordenar pestañas. Se limita `flushSync()` a la llamada explícita de terminación; el guardado de UI solo encola el snapshot. Esto evita esperar una escritura de intención bloqueada mientras se interactúa con las pestañas. No se cambia el flush final al salir.
+
+Ajuste de concurrencia: la comparación contra los logs de la sexta tanda detectó un nuevo warning por recapturar la referencia weak mutable de `self` en una Task. Se captura una referencia fuerte local tras el callback del writer, manteniendo débil la retención mientras espera I/O. Se repite la verificación secuencial antes del commit.
+
+Resultado de la séptima tanda: 252 tests Swift, 14 Python, fixture nativo y builds Debug/Release pasan en secuencia. Sin nuevos warnings frente a la sexta tanda. La intención se confirma en disco antes del único call site de transporte; escrituras anteriores no pueden restituir el estado pendiente. Entregas inciertas canceladas, revisión al borrador y reintento explícito. Fallos de disco pausan la cola y la reanudación manual no reactiva tareas inciertas. Compatibilidad comprobada compilando el modelo del commit anterior. Regresiones de carrera, reserva, múltiples confirmaciones, retención y capacidad con worker bloqueado cubiertas. Seguridad y diff revisados. Commit local autorizado, sin push.

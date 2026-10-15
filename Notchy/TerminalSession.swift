@@ -26,11 +26,16 @@ nonisolated struct QueuedAgentTask: Identifiable, Codable, Equatable, Sendable {
         case cancelled
     }
 
+    enum DeliveryPhase: String, Codable, Equatable {
+        case preparing, sent, uncertain
+    }
+
     let id: UUID
     var prompt: String
     var state: State
     var paneId: UUID?
     var agentInstanceId: UUID?
+    var deliveryPhase: DeliveryPhase?
 
     init(id: UUID = UUID(), prompt: String, state: State = .queued, paneId: UUID? = nil) {
         self.id = id
@@ -156,20 +161,33 @@ nonisolated struct AgentTaskQueue: Codable, Equatable, Sendable {
         }
     }
 
-    mutating func submitNext(to endpoint: AgentQueueEndpoint, send: (String) -> Bool) -> QueuedAgentTask? {
-        guard runningTask == nil,
-              endpoint.canSend,
+    fileprivate mutating func prepareNext(to endpoint: AgentQueueEndpoint) -> QueuedAgentTask? {
+        guard runningTask == nil, endpoint.canSend,
               let index = tasks.firstIndex(where: { $0.state == .queued }),
-              tasks[index].paneId == endpoint.paneId,
-              let packet = AgentPromptPolicy.packet(for: tasks[index].prompt),
-              send(packet) else { return nil }
+              tasks[index].paneId == endpoint.paneId else { return nil }
+        // Reserve before I/O so later snapshots cannot put this task back in FIFO.
         tasks[index].state = .running
         tasks[index].agentInstanceId = endpoint.instanceId
+        tasks[index].deliveryPhase = .preparing
         return tasks[index]
     }
 
+    fileprivate mutating func sendPrepared(_ taskId: UUID, to endpoint: AgentQueueEndpoint,
+                                          send: (String) -> Bool) -> Bool {
+        guard let index = tasks.firstIndex(where: { $0.id == taskId && $0.state == .running && $0.deliveryPhase == .preparing }),
+              tasks[index].paneId == endpoint.paneId,
+              tasks[index].agentInstanceId == endpoint.instanceId, endpoint.canSend,
+              let packet = AgentPromptPolicy.packet(for: tasks[index].prompt) else { return false }
+        tasks[index].deliveryPhase = .sent
+        return send(packet)
+    }
+
+    func retryPrompt(for taskId: UUID) -> String? {
+        tasks.first { $0.id == taskId && $0.state == .cancelled && $0.deliveryPhase == .uncertain }?.prompt
+    }
+
     mutating func finishRunning(paneId: UUID, instanceId: UUID) -> QueuedAgentTask? {
-        guard let index = tasks.firstIndex(where: { $0.state == .running && $0.paneId == paneId && $0.agentInstanceId == instanceId }) else { return nil }
+        guard let index = tasks.firstIndex(where: { $0.state == .running && $0.paneId == paneId && $0.agentInstanceId == instanceId && $0.deliveryPhase != .preparing }) else { return nil }
         var completed = tasks.remove(at: index)
         completed.state = .completed
         tasks.append(completed)
@@ -181,6 +199,7 @@ nonisolated struct AgentTaskQueue: Codable, Equatable, Sendable {
         guard let index = tasks.firstIndex(where: { $0.state == .running }) else { return nil }
         var cancelled = tasks.remove(at: index)
         cancelled.state = .cancelled
+        cancelled.deliveryPhase = .uncertain
         tasks.append(cancelled)
         pruneFinished()
         return cancelled
@@ -197,14 +216,22 @@ nonisolated struct AgentTaskQueue: Codable, Equatable, Sendable {
     private mutating func cancelTasks(where shouldCancel: (QueuedAgentTask) -> Bool) {
         let cancelled = tasks.filter(shouldCancel).map { task in
             var task = task
+            if task.state == .running { task.deliveryPhase = .uncertain }
             task.state = .cancelled
             return task
         }
         tasks.removeAll(where: shouldCancel)
-        tasks.append(contentsOf: cancelled)
+        tasks.append(contentsOf: cancelled.filter { $0.deliveryPhase != .uncertain })
+        tasks.append(contentsOf: cancelled.filter { $0.deliveryPhase == .uncertain })
         pruneFinished()
     }
 
+}
+
+nonisolated struct AgentQueueDeliveryIntent: Sendable {
+    let sessionId: UUID
+    let generation: Int
+    let task: QueuedAgentTask
 }
 
 nonisolated struct TerminalSession: Identifiable, Sendable {
@@ -300,6 +327,31 @@ nonisolated struct TerminalSession: Identifiable, Sendable {
         let paneId = UUID()
         self.splitRoot = .pane(id: paneId, workingDirectory: dir)
         self.focusedPaneId = paneId
+    }
+
+    mutating func prepareQueuedDelivery(to endpoint: AgentQueueEndpoint) -> AgentQueueDeliveryIntent? {
+        guard !isSleeping, splitRoot.allPaneIds.contains(endpoint.paneId),
+              let task = taskQueue.prepareNext(to: endpoint) else { return nil }
+        return AgentQueueDeliveryIntent(sessionId: id, generation: generation, task: task)
+    }
+
+    @discardableResult
+    mutating func finishQueuedDelivery(_ intent: AgentQueueDeliveryIntent, persisted: Bool,
+                                      to endpoint: AgentQueueEndpoint?, send: (String) -> Bool) -> Bool {
+        guard id == intent.sessionId, taskQueue.runningTask?.id == intent.task.id,
+              taskQueue.runningTask?.deliveryPhase == .preparing else { return false }
+        guard persisted, !isSleeping, generation == intent.generation,
+              let endpoint, splitRoot.allPaneIds.contains(endpoint.paneId),
+              endpoint.paneId == intent.task.paneId, endpoint.instanceId == intent.task.agentInstanceId,
+              endpoint.canSend else {
+            _ = taskQueue.cancelRunning()
+            return false
+        }
+        let sent = taskQueue.sendPrepared(intent.task.id, to: endpoint, send: send)
+        if !sent, taskQueue.runningTask?.id == intent.task.id {
+            _ = taskQueue.cancelRunning()
+        }
+        return sent
     }
 
     /// Restore a session from persisted data

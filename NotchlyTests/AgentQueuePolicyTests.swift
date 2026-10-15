@@ -30,7 +30,7 @@ final class AgentQueuePolicyTests: XCTestCase {
             var queue = AgentTaskQueue()
             queue.enqueue("touch /tmp/should-not-run", forPane: ready.paneId)
             let endpoint = AgentQueueEndpoint(paneId: ready.paneId, instanceId: ready.instanceId, phase: .ready, snapshot: snapshot)
-            XCTAssertNil(queue.submitNext(to: endpoint) { _ in XCTFail("unsafe transport called"); return true })
+            XCTAssertNil(queue.submitForTesting(to: endpoint) { _ in XCTFail("unsafe transport called"); return true })
             XCTAssertEqual(queue.pendingCount, 1)
             XCTAssertNil(queue.runningTask)
         }
@@ -39,18 +39,19 @@ final class AgentQueuePolicyTests: XCTestCase {
         }
     }
 
-    func testFailedTransportAndWrongPanePreserveFIFO() {
+    func testFailedTransportIsNotRequeuedAndWrongPanePreservesFIFO() {
         let endpoint = readyAgentEndpoint()
         var queue = AgentTaskQueue()
         queue.enqueue("first", forPane: endpoint.paneId)
         queue.enqueue("second", forPane: endpoint.paneId)
-        XCTAssertNil(queue.submitNext(to: readyAgentEndpoint()) { _ in XCTFail("wrong pane sent"); return true })
-        XCTAssertNil(queue.submitNext(to: endpoint) { _ in false })
-        XCTAssertEqual(queue.pendingCount, 2)
-        XCTAssertEqual(queue.submitNext(to: endpoint) { _ in true }?.prompt, "first")
+        XCTAssertNil(queue.submitForTesting(to: readyAgentEndpoint()) { _ in XCTFail("wrong pane sent"); return true })
+        XCTAssertNil(queue.submitForTesting(to: endpoint) { _ in false })
+        XCTAssertEqual(queue.pendingCount, 1)
+        XCTAssertEqual(queue.tasks.last?.deliveryPhase, .uncertain)
+        XCTAssertEqual(queue.submitForTesting(to: endpoint) { _ in true }?.prompt, "second")
         XCTAssertNil(queue.finishRunning(paneId: endpoint.paneId, instanceId: UUID()))
         XCTAssertNotNil(queue.finishRunning(paneId: endpoint.paneId, instanceId: endpoint.instanceId))
-        XCTAssertEqual(queue.submitNext(to: endpoint) { _ in true }?.prompt, "second")
+        XCTAssertNil(queue.submitForTesting(to: endpoint) { _ in XCTFail(); return true })
     }
 
     func testPacketContainsOnlyOnePasteFrameAndOneSubmission() {
@@ -134,7 +135,7 @@ final class AgentQueuePolicyTests: XCTestCase {
         let endpoint = readyAgentEndpoint()
         var queue = AgentTaskQueue()
         queue.enqueue("running", forPane: endpoint.paneId)
-        _ = queue.submitNext(to: endpoint) { _ in true }
+        _ = queue.submitForTesting(to: endpoint) { _ in true }
         queue.enqueue("pending", forPane: endpoint.paneId)
         queue.enqueue("legacy")
         var restored = try JSONDecoder().decode(AgentTaskQueue.self, from: JSONEncoder().encode(queue))

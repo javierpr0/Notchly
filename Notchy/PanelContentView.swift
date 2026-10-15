@@ -499,8 +499,15 @@ struct PanelContentView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Task queue")
                 .font(.system(size: 13, weight: .semibold))
-            if !sessionStore.canEnqueueTask {
+            if sessionStore.queuePersistenceUnavailable {
+                Text(L10n.shared.queuePersistenceUnavailable).font(.system(size: 11)).foregroundStyle(.secondary)
+            } else if !sessionStore.canEnqueueTask {
                 Text(L10n.shared.queueNeedsAgent).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            if sessionStore.queueDeliveryPaused {
+                Text(L10n.shared.queueSaveFailed).font(.system(size: 11)).foregroundStyle(.secondary)
+                Button(L10n.shared.queueResume) { sessionStore.resumeTaskQueue() }
+                    .disabled(sessionStore.queuePersistenceUnavailable)
             }
             if let backup = sessionStore.queueRecoveryBackupURL {
                 Text(L10n.shared.queueRecovered + "\n" + backup.path)
@@ -519,17 +526,30 @@ struct PanelContentView: View {
 
             if let queue = sessionStore.activeSession?.taskQueue, !queue.tasks.isEmpty {
                 Divider()
-                ForEach(queue.tasks) { task in
-                    HStack(alignment: .top, spacing: 6) {
-                        Image(systemName: task.state == .running ? "play.circle.fill" :
-                                task.state == .completed ? "checkmark.circle.fill" :
-                                task.state == .cancelled ? "xmark.circle" : "clock")
-                            .foregroundStyle(task.state == .running ? DS.Color.statusWorking : DS.Color.textTertiary)
-                        Text(task.prompt)
-                            .font(.system(size: 11))
-                            .lineLimit(2)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(queue.tasks) { task in
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: task.state == .running ? "play.circle.fill" :
+                                        task.state == .completed ? "checkmark.circle.fill" :
+                                        task.state == .cancelled ? "xmark.circle" : "clock")
+                                    .foregroundStyle(task.state == .running ? DS.Color.statusWorking : DS.Color.textTertiary)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(task.prompt).font(.system(size: 11)).lineLimit(2)
+                                    if task.deliveryPhase == .preparing {
+                                        Text(L10n.shared.queuePreparing).font(.system(size: 10)).foregroundStyle(.secondary)
+                                    }
+                                    if let prompt = queue.retryPrompt(for: task.id) {
+                                        Text(L10n.shared.queueUncertain).font(.system(size: 10)).foregroundStyle(.secondary)
+                                        Button(L10n.shared.queueReviewRetry) { queuedTaskDraft = prompt }
+                                            .font(.system(size: 10))
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+                .frame(maxHeight: 260)
             } else {
                 Text("Add prompts to run them one at a time when the agent is ready.")
                     .font(.system(size: 11))

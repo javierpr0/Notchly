@@ -167,10 +167,10 @@ final class TerminalSessionTests: XCTestCase {
         queue.enqueue("   ")
 
         XCTAssertEqual(queue.pendingCount, 2)
-        XCTAssertEqual(queue.submitNext(to: endpoint, send: { _ in true })?.prompt, "first")
-        XCTAssertNil(queue.submitNext(to: endpoint, send: { _ in true }), "only one prompt may run at a time")
+        XCTAssertEqual(queue.submitForTesting(to: endpoint, send: { _ in true })?.prompt, "first")
+        XCTAssertNil(queue.submitForTesting(to: endpoint, send: { _ in true }), "only one prompt may run at a time")
         XCTAssertEqual(queue.finishRunning(paneId: endpoint.paneId, instanceId: endpoint.instanceId)?.prompt, "first")
-        XCTAssertEqual(queue.submitNext(to: endpoint, send: { _ in true })?.prompt, "second")
+        XCTAssertEqual(queue.submitForTesting(to: endpoint, send: { _ in true })?.prompt, "second")
     }
 
     func testTaskQueueCanCancelOnlyTheRunningPrompt() {
@@ -178,7 +178,7 @@ final class TerminalSessionTests: XCTestCase {
         let endpoint = readyAgentEndpoint()
         queue.enqueue("one", forPane: endpoint.paneId)
         XCTAssertNil(queue.cancelRunning())
-        _ = queue.submitNext(to: endpoint, send: { _ in true })
+        _ = queue.submitForTesting(to: endpoint, send: { _ in true })
 
         XCTAssertEqual(queue.cancelRunning()?.state, .cancelled)
         XCTAssertEqual(queue.pendingCount, 0)

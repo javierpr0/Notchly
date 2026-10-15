@@ -58,6 +58,13 @@ final class L10n {
     var queueTextLimit: String { isSpanish ? "Las tareas activas alcanzan el límite de 4 MiB. Se conserva el borrador." : "Active tasks reach the 4 MiB limit. Your draft is preserved." }
     var queueRecovered: String { isSpanish ? "Se aplicaron límites a una cola antigua. Los prompts originales están respaldados en:" : "Limits were applied to an older queue. The original prompts are backed up at:" }
 
+    var queuePersistenceUnavailable: String { isSpanish ? "La cola no está disponible mientras no se pueda cargar o escribir el almacén de sesiones." : "The queue is unavailable until session storage can be loaded and written." }
+    var queueUncertain: String { isSpanish ? "Entrega incierta. Revisa el agente antes de reintentar; no se reenviará automáticamente." : "Delivery is uncertain. Check the agent before retrying; this task will not be resent automatically." }
+    var queueReviewRetry: String { isSpanish ? "Revisar para reintentar" : "Review before retrying" }
+    var queueSaveFailed: String { isSpanish ? "No se pudo guardar la intención de envío. La cola está pausada. Tras resolver el almacenamiento, pulsa Reanudar para continuar las tareas pendientes." : "The delivery intent could not be saved. The queue is paused. After fixing storage, choose Resume to continue pending tasks." }
+    var queueResume: String { isSpanish ? "Reanudar" : "Resume" }
+    var queuePreparing: String { isSpanish ? "Preparando entrega…" : "Preparing delivery…" }
+
     var launchClaude: String { isSpanish ? "Iniciar Claude" : "Launch Claude" }
     var launchOpenCode: String { isSpanish ? "Iniciar opencode" : "Launch opencode" }
     var continueLastSession: String { isSpanish ? "Continuar última sesión" : "Continue last session" }

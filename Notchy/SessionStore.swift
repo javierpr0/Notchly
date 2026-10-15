@@ -198,32 +198,82 @@ class SessionStore {
     // MARK: - Agent task queue and notch actions
 
     private var agentQueuePhases: [UUID: AgentQueuePhase] = [:]
+    private var pendingAgentDelivery: AgentQueueDeliveryIntent?
+    private var isTerminating = false
+    var queuePersistenceUnavailable: Bool { persistenceIsReadOnly || isRestoringSessions }
+    var queueDeliveryPaused = false
 
     var canEnqueueTask: Bool {
-        guard let paneId = activeSession?.focusedPaneId, let phase = agentQueuePhases[paneId] else { return false }
+        guard !persistenceIsReadOnly, !isRestoringSessions, !isTerminating,
+              let paneId = activeSession?.focusedPaneId, let phase = agentQueuePhases[paneId] else { return false }
         return phase != .unmanaged && phase != .stopped && TerminalManager.shared.managedAgentInstance(for: paneId) != nil
     }
 
     @discardableResult
     func enqueueTask(_ prompt: String, for sessionId: UUID? = nil) -> Bool {
         let id = sessionId ?? activeSessionId
-        guard let id, let index = sessions.firstIndex(where: { $0.id == id }),
+        guard !persistenceIsReadOnly, !isRestoringSessions, !isTerminating,
+              let id, let index = sessions.firstIndex(where: { $0.id == id }),
               let endpoint = TerminalManager.shared.agentEndpoint(for: sessions[index].focusedPaneId),
               endpoint.phase != .stopped else { return false }
         guard sessions[index].taskQueue.enqueue(prompt, forPane: endpoint.paneId) == nil else { return false }
+        queueDeliveryPaused = false
         startNextQueuedTaskIfPossible(for: id)
         persistSessions()
         NotificationCenter.default.post(name: .NotchyNotchStatusChanged, object: nil)
         return true
     }
 
+    func resumeTaskQueue() {
+        guard !queuePersistenceUnavailable, !isTerminating else { return }
+        queueDeliveryPaused = false
+        for id in sessions.map(\.id) {
+            startNextQueuedTaskIfPossible(for: id)
+            if pendingAgentDelivery != nil { break }
+        }
+    }
+
     private func startNextQueuedTaskIfPossible(for sessionId: UUID) {
-        guard let index = sessions.firstIndex(where: { $0.id == sessionId }),
-              !sessions[index].isSleeping,
+        guard !persistenceIsReadOnly, !isRestoringSessions, !isTerminating, !queueDeliveryPaused,
+              pendingAgentDelivery == nil,
+              let index = sessions.firstIndex(where: { $0.id == sessionId }),
               let paneId = sessions[index].taskQueue.tasks.first(where: { $0.state == .queued })?.paneId,
-              let endpoint = TerminalManager.shared.agentEndpoint(for: paneId) else { return }
-        _ = sessions[index].taskQueue.submitNext(to: endpoint) { packet in
-            TerminalManager.shared.sendQueuedPrompt(to: paneId, instanceId: endpoint.instanceId, packet: packet)
+              let endpoint = TerminalManager.shared.agentEndpoint(for: paneId),
+              let intent = sessions[index].prepareQueuedDelivery(to: endpoint) else { return }
+        pendingAgentDelivery = intent
+        let snapshot = SessionPersistence.Store(sessions: sessions.map(PersistedSession.init(from:)), activeSessionId: activeSessionId)
+        // Enqueue synchronously on MainActor, before a newer snapshot can overtake this one.
+        sessionFiles.saveDurably(snapshot) { [weak self] result in
+            guard let self else { return }
+            Task { @MainActor in self.finishQueuedDelivery(intent, result: result) }
+        }
+    }
+
+    private func finishQueuedDelivery(_ intent: AgentQueueDeliveryIntent, result: Result<Void, Error>) {
+        guard pendingAgentDelivery?.task.id == intent.task.id else { return }
+        pendingAgentDelivery = nil
+        let persisted: Bool
+        switch result {
+        case .success: persisted = true
+        case .failure(let error):
+            persisted = false
+            queueDeliveryPaused = true
+            logger.error("Agent delivery paused after session write failure: \(error.localizedDescription, privacy: .public)")
+        }
+        if let index = sessions.firstIndex(where: { $0.id == intent.sessionId }) {
+            let endpoint = intent.task.paneId.flatMap { TerminalManager.shared.agentEndpoint(for: $0) }
+            _ = sessions[index].finishQueuedDelivery(intent, persisted: persisted && !persistenceIsReadOnly && !isTerminating,
+                                                     to: endpoint) { packet in
+                guard let endpoint else { return false }
+                return TerminalManager.shared.sendQueuedPrompt(to: endpoint.paneId, instanceId: endpoint.instanceId, packet: packet)
+            }
+        }
+        persistSessions()
+        if persisted {
+            for id in sessions.map(\.id) {
+                startNextQueuedTaskIfPossible(for: id)
+                if pendingAgentDelivery != nil { break }
+            }
         }
     }
 
@@ -267,7 +317,8 @@ class SessionStore {
               let index = sessions.firstIndex(where: { $0.id == id }) else { return }
         let running = sessions[index].taskQueue.runningTask
         let paneId = running?.paneId ?? sessions[index].focusedPaneId
-        if let endpoint = TerminalManager.shared.agentEndpoint(for: paneId),
+        if running?.deliveryPhase != .preparing,
+           let endpoint = TerminalManager.shared.agentEndpoint(for: paneId),
            endpoint.snapshot.processVerified, endpoint.snapshot.processRunning,
            running == nil || running?.agentInstanceId == endpoint.instanceId {
             TerminalManager.shared.cancelAgentOperation(to: paneId, instanceId: endpoint.instanceId)
@@ -311,12 +362,13 @@ class SessionStore {
         }
     }
 
-    func saveSessions() {
-        // Immediate flush — used at app termination, where debounce is unsafe.
+    func saveSessions(terminating: Bool = false) {
+        if terminating { isTerminating = true }
+        // Termination must drain I/O; ordinary UI saves only enqueue the snapshot.
         persistDebounceTask?.cancel()
         persistDebounceTask = nil
         persistNow()
-        sessionFiles.flushSync()
+        if terminating { sessionFiles.flushSync() }
     }
 
     /// Schedules a debounced persistence write. Multiple rapid mutations (drag

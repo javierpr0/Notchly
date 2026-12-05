@@ -3,6 +3,7 @@ import SwiftUI
 struct ProviderQuotaView: View {
     @Bindable var sessionStore: SessionStore
     @AppStorage("enabledQuotaProviders") private var enabledStorage = ""
+    @State private var showLocalUsage = false
     @State private var states: [AgentProvider: QuotaState] = [:]
     @State private var tasks: [AgentProvider: Task<Void, Never>] = [:]
 
@@ -14,6 +15,13 @@ struct ProviderQuotaView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(L10n.shared.quotaCenter).font(.headline)
             Text(L10n.shared.quotaCenterHint).font(.caption).foregroundStyle(.secondary)
+            Picker("", selection: $showLocalUsage) {
+                Text(L10n.shared.quotaCenter).tag(false)
+                Text(L10n.shared.localUsageTitle).tag(true)
+            }.pickerStyle(.segmented).labelsHidden()
+            if showLocalUsage {
+                LocalUsageView()
+            } else {
             TimelineView(.periodic(from: .now, by: 5)) { clock in
                 ScrollView {
                     VStack(spacing: 10) {
@@ -23,6 +31,7 @@ struct ProviderQuotaView: View {
                     }
                 }
             }
+            }
             HStack {
                 Spacer()
                 Button(L10n.shared.privacyClose) { sessionStore.closeQuotaCenter() }.keyboardShortcut(.cancelAction)
@@ -31,6 +40,12 @@ struct ProviderQuotaView: View {
         .padding(16)
         .frame(width: 530, height: 460)
         .task { states = await sessionStore.quotaCache.snapshot() }
+        .onChange(of: showLocalUsage) {
+            if showLocalUsage {
+                for task in tasks.values { task.cancel() }
+                tasks.removeAll()
+            }
+        }
         .onDisappear {
             for task in tasks.values { task.cancel() }
             tasks.removeAll()

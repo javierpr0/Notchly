@@ -98,6 +98,18 @@ final class L10n {
     var agentDefault: String { isSpanish ? "Predeterminado" : "Provider default" }
     var agentInvalidPreferences: String { isSpanish ? "Modelo o esfuerzo no válido" : "Invalid model or effort" }
     var agentModelNewOnly: String { isSpanish ? "Solo sesiones nuevas. El CLI valida disponibilidad." : "New sessions only. The CLI validates availability." }
+    var localUsageTitle: String { isSpanish ? "Historial local" : "Local history" }
+    var localUsageConsent: String { isSpanish ? "Permitir lectura local del consumo de los CLI" : "Allow local CLI usage reading" }
+    var localUsageHint: String { isSpanish ? "Incluye registros externos a Notchly. Solo se retienen agregados y se borra la caché al cerrar." : "Includes CLI records outside Notchly. Only aggregates are displayed; the cache is cleared on close." }
+    var localUsageAnalyze: String { isSpanish ? "Analizar" : "Analyze" }
+    var localUsageDays: String { isSpanish ? "días" : "days" }
+    var localUsageTokens: String { isSpanish ? "Tokens" : "Tokens" }
+    var localUsageReported: String { isSpanish ? "Coste reportado" : "Reported cost" }
+    var localUsageEstimated: String { isSpanish ? "Estimación API" : "API estimate" }
+    var localUsageUnpriced: String { isSpanish ? "Tokens sin precio conocido" : "Tokens without known price" }
+    var localUsageEstimateHint: String { isSpanish ? "La estimación usa tarifas API de referencia; no es una factura del plan." : "Estimates use reference API rates, not a plan invoice." }
+    var localUsageNoRecords: String { isSpanish ? "Sin consumo verificable en este período" : "No verified usage in this period" }
+    var localUsageClear: String { isSpanish ? "Limpiar agregados" : "Clear aggregates" }
     var quotaCenter: String { isSpanish ? "Cuotas y consumo" : "Quota and usage" }
     var quotaCenterHint: String { isSpanish ? "Lectura por proveedor, sin consultas en segundo plano" : "Per-provider reading, no background requests" }
     var quotaEnable: String { isSpanish ? "Permitir consulta" : "Allow reading" }

@@ -379,7 +379,9 @@ nonisolated enum ExternalSessionFile {
 nonisolated enum ExternalSessionDatabase {
     enum Failure: Error { case open, schema, read }
 
-    static func withReadOnly<T>(_ url: URL, body: (OpaquePointer) throws -> T) throws -> T {
+    private final class QueryCounter { var count = 0 }
+
+    static func withReadOnly<T>(_ url: URL, queryCount: ((Int) -> Void)? = nil, body: (OpaquePointer) throws -> T) throws -> T {
         for suffix in ["-wal", "-shm", "-journal"] {
             var info = stat()
             if lstat(url.path + suffix, &info) == 0, info.st_mode & S_IFMT != S_IFREG { throw Failure.open }
@@ -388,6 +390,19 @@ nonisolated enum ExternalSessionDatabase {
         guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK,
               let db else { if let db { sqlite3_close(db) }; throw Failure.open }
         defer { sqlite3_close(db) }
+        let counter = queryCount == nil ? nil : QueryCounter()
+        if let counter {
+            sqlite3_trace_v2(db, UInt32(SQLITE_TRACE_STMT), { _, context, _, _ in
+                if let context { Unmanaged<QueryCounter>.fromOpaque(context).takeUnretainedValue().count += 1 }
+                return 0
+            }, Unmanaged.passUnretained(counter).toOpaque())
+        }
+        defer {
+            if let counter {
+                sqlite3_trace_v2(db, 0, nil, nil)
+                queryCount?(counter.count)
+            }
+        }
         sqlite3_busy_timeout(db, 500)
         sqlite3_limit(db, SQLITE_LIMIT_LENGTH, 8 * 1024 * 1024)
         guard sqlite3_exec(db, "PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;", nil, nil, nil) == SQLITE_OK else { throw Failure.open }
@@ -403,9 +418,9 @@ nonisolated enum ExternalSessionDatabase {
         }
     }
 
-    static func read(_ url: URL, provider: AgentProvider, limit: Int) throws -> ([ExternalSessionMetadata], Bool) {
+    static func read(_ url: URL, provider: AgentProvider, limit: Int, queryCount: ((Int) -> Void)? = nil) throws -> ([ExternalSessionMetadata], Bool) {
         let limit = min(max(limit, 1), 10_000)
-        return try withReadOnly(url) { db in
+        return try withReadOnly(url, queryCount: queryCount) { db in
             let query = try sql(db, provider: provider, limit: limit + 1)
             var stmt: OpaquePointer?
             guard sqlite3_prepare_v2(db, query, -1, &stmt, nil) == SQLITE_OK, let stmt else { throw Failure.schema }

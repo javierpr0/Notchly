@@ -220,8 +220,8 @@ actor AgentProgressReader {
         }
     }
 
-    static func openCodeTasks(_ database: URL, ref: ExternalConversationReference) throws -> AgentTaskSnapshot? {
-        try ExternalSessionDatabase.withReadOnly(database) { db in
+    static func openCodeTasks(_ database: URL, ref: ExternalConversationReference, queryCount: ((Int) -> Void)? = nil) throws -> AgentTaskSnapshot? {
+        try ExternalSessionDatabase.withReadOnly(database, queryCount: queryCount) { db in
             var stmt: OpaquePointer?
             let sql = """
                 SELECT substr(t.content,1,300), substr(t.status,1,32) FROM session s

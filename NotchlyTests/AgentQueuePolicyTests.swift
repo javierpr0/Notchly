@@ -46,6 +46,18 @@ final class AgentQueuePolicyTests: XCTestCase {
         XCTAssertFalse(TerminalStopTarget.permitsStop(confirmed: targets, current: [first], userApproved: true))
     }
 
+    func testTypedLaunchWithPreferencesValidatesArgumentsAndQueueEligibility() {
+        XCTAssertEqual(TerminalLaunchRequest.parse("claude --chrome --model sonnet --effort high")?.arguments,
+                       ["--chrome", "--model", "sonnet", "--effort", "high"])
+        XCTAssertEqual(TerminalLaunchRequest.parse("codex --model example -c model_reasoning_effort=high")?.arguments,
+                       ["--model", "example", "-c", "model_reasoning_effort=high"])
+        XCTAssertNil(TerminalLaunchRequest.parse("claude --continue --model sonnet"))
+        XCTAssertNil(TerminalLaunchRequest.parse("opencode --continue --model provider/model"))
+        XCTAssertNil(TerminalLaunchRequest.parse("codex -c sandbox_mode=arbitrary"))
+        XCTAssertNil(TerminalLaunchRequest.parse("hermes --model /bad"))
+        XCTAssertNil(TerminalLaunchRequest.parse("kiro-cli chat --model example"))
+    }
+
     func testEveryProviderHasTypedLaunchAndOnlyManagedAgentsGetQueue() {
         for provider in AgentProvider.allCases {
             guard let request = TerminalLaunchRequest.parse(provider.launchCommand) else {

@@ -27,7 +27,12 @@ nonisolated struct ManagedAgentLaunch: Equatable, Sendable {
         default: return nil
         }
         let arguments = Array(words.dropFirst())
-        guard arguments.allSatisfy(allowed.contains) else { return nil }
+        let flags = Array(arguments.prefix(while: allowed.contains))
+        let modelArguments = Array(arguments.dropFirst(flags.count))
+        let provider: AgentProvider = kind == .claude ? .claude : .openCode
+        guard !flags.contains("--continue") || !flags.contains("--resume"),
+              modelArguments.isEmpty || (!flags.contains("--continue") && !flags.contains("--resume")),
+              AgentModelPreference.parse(modelArguments, for: provider) != nil else { return nil }
         return ManagedAgentLaunch(kind: kind, arguments: arguments)
     }
 }
@@ -208,26 +213,30 @@ nonisolated struct AgentLaunchEnvironment {
 
 nonisolated enum TerminalLaunchRequest: Equatable, Sendable {
     case managed(ManagedAgentLaunch)
-    case provider(AgentProvider)
+    case provider(AgentProvider, arguments: [String])
 
     static func parse(_ command: String) -> Self? {
         if let managed = ManagedAgentLaunch.parse(command) { return .managed(managed) }
-        guard let provider = AgentProvider.defaultLaunch(for: command),
-              !provider.supportsManagedQueue else { return nil }
-        return .provider(provider)
+        let words = command.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard let name = words.first,
+              let provider = AgentProvider.allCases.first(where: { $0.executableName == name && !$0.supportsManagedQueue }) else { return nil }
+        let arguments = Array(words.dropFirst())
+        guard arguments.starts(with: provider.defaultArguments),
+              AgentModelPreference.parse(Array(arguments.dropFirst(provider.defaultArguments.count)), for: provider) != nil else { return nil }
+        return .provider(provider, arguments: arguments)
     }
 
     var provider: AgentProvider {
         switch self {
         case .managed(let request): return request.kind == .claude ? .claude : .openCode
-        case .provider(let provider): return provider
+        case .provider(let provider, _): return provider
         }
     }
 
     var arguments: [String] {
         switch self {
         case .managed(let request): return request.arguments
-        case .provider(let provider): return provider.defaultArguments
+        case .provider(_, let arguments): return arguments
         }
     }
 }
@@ -283,7 +292,7 @@ nonisolated struct ResolvedTerminalLaunch {
                                                         extraEnvironment: extraEnvironment, loginEnvironment: loginEnvironment)
             return Self(executable: launch.executable, arguments: request.arguments,
                         environment: launch.environment, managed: launch)
-        case .provider(let provider):
+        case .provider(let provider, _):
             let environment = try AgentLaunchEnvironment.resolve(shell: shell, directory: directory,
                                                                 extraEnvironment: extraEnvironment, loginEnvironment: loginEnvironment)
             let executable = try environment.executable(named: provider.executableName)

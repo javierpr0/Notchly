@@ -51,6 +51,7 @@ if CommandLine.arguments[1] == "packet" {
         cls.probe = root / "probe"
         subprocess.run(["swiftc", str(ROOT / "Notchy/AgentQueuePolicy.swift"),
                         str(ROOT / "Notchy/AgentLaunchPolicy.swift"),
+                        str(ROOT / "Notchy/BoundedFileIO.swift"),
                         str(ROOT / "Notchy/ShellSafety.swift"), str(ROOT / "Notchy/ProcessRunner.swift"),
                         str(main), "-o", str(cls.probe)], check=True, capture_output=True, timeout=60)
 

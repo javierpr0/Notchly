@@ -34,6 +34,19 @@ nonisolated enum AgentProvider: String, CaseIterable, Codable, Sendable {
 
     var supportsManagedQueue: Bool { self == .claude || self == .openCode }
 
+    var supportsModelSelection: Bool {
+        [.claude, .codex, .openCode, .hermes, .gemini].contains(self)
+    }
+
+    var reasoningEfforts: [String] {
+        switch self {
+        case .claude: return ["low", "medium", "high", "xhigh", "max"]
+        case .codex: return ["low", "medium", "high", "xhigh"]
+        case .hermes: return ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
+        default: return []
+        }
+    }
+
     static func recognize(executable: String, arguments: [String] = []) -> Self? {
         let name = (executable as NSString).lastPathComponent.lowercased()
         if let provider = allCases.first(where: { $0.executableName == name }) { return provider }
@@ -69,6 +82,134 @@ nonisolated enum AgentProvider: String, CaseIterable, Codable, Sendable {
             return .hermes
         }
         return nil
+    }
+}
+
+nonisolated struct AgentModelPreference: Codable, Equatable, Sendable {
+    static let defaultsKey = "agentModelPreferences"
+    var model = ""
+    var effort = ""
+
+    static func validModelID(_ id: String) -> Bool {
+        func alphanumeric(_ byte: UInt8) -> Bool {
+            (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
+        }
+        let bytes = id.utf8
+        guard (1...128).contains(bytes.count), let first = bytes.first, alphanumeric(first) else { return false }
+        return bytes.allSatisfy { alphanumeric($0) || [46, 95, 58, 47, 43, 45].contains($0) }
+    }
+
+    func arguments(for provider: AgentProvider) -> [String]? {
+        var result: [String] = []
+        if !model.isEmpty {
+            guard provider.supportsModelSelection, Self.validModelID(model) else { return nil }
+            if provider == .openCode {
+                let parts = model.split(separator: "/", omittingEmptySubsequences: false)
+                guard parts.count >= 2, parts.allSatisfy({ !$0.isEmpty }) else { return nil }
+            }
+            result += ["--model", model]
+        }
+        if !effort.isEmpty {
+            guard provider.reasoningEfforts.contains(effort) else { return nil }
+            switch provider {
+            case .claude: result += ["--effort", effort]
+            case .codex: result += ["-c", "model_reasoning_effort=" + effort]
+            case .hermes: result += ["--reasoning", effort]
+            default: return nil
+            }
+        }
+        return result
+    }
+
+    static func parse(_ arguments: [String], for provider: AgentProvider) -> Self? {
+        var preference = Self()
+        var remaining = ArraySlice(arguments)
+        if remaining.first == "--model" {
+            remaining = remaining.dropFirst()
+            guard let model = remaining.first, !model.isEmpty else { return nil }
+            preference.model = model
+            remaining = remaining.dropFirst()
+        }
+        if !remaining.isEmpty {
+            guard remaining.count == 2, let flag = remaining.first, let value = remaining.last else { return nil }
+            switch provider {
+            case .claude where flag == "--effort": preference.effort = value
+            case .hermes where flag == "--reasoning": preference.effort = value
+            case .codex where flag == "-c" && value.hasPrefix("model_reasoning_effort="):
+                preference.effort = String(value.dropFirst("model_reasoning_effort=".count))
+            default: return nil
+            }
+            guard !preference.effort.isEmpty else { return nil }
+        }
+        guard preference.arguments(for: provider) == arguments else { return nil }
+        return preference
+    }
+
+    static func load(from data: Data?) -> [AgentProvider: Self] {
+        guard let data, data.count <= 16_384,
+              let decoded = try? JSONDecoder().decode([AgentProvider: Self].self, from: data) else { return [:] }
+        return decoded.filter { $0.value.arguments(for: $0.key) != nil }
+    }
+
+    static func encode(_ preferences: [AgentProvider: Self]) -> Data {
+        (try? JSONEncoder().encode(preferences.filter { $0.value.arguments(for: $0.key) != nil })) ?? Data()
+    }
+
+    func command(_ base: String, for provider: AgentProvider, resuming: Bool) -> String? {
+        if resuming { return base }
+        guard let arguments = arguments(for: provider) else { return nil }
+        return ([base] + arguments).joined(separator: " ")
+    }
+}
+
+nonisolated struct AgentModelCatalogEntry: Equatable, Sendable {
+    let id: String
+    let efforts: [String]?
+}
+
+nonisolated enum AgentModelCatalog {
+    static func read(provider: AgentProvider, home: URL, codexHome: URL? = nil) -> [AgentModelCatalogEntry] {
+        let source: URL
+        switch provider {
+        case .claude: source = home.appendingPathComponent(".claude.json")
+        case .codex: source = (codexHome ?? home.appendingPathComponent(".codex")).appendingPathComponent("models_cache.json")
+        default: return []
+        }
+        guard let data = try? BoundedFileIO.read(at: source, maxBytes: 4 * 1024 * 1024) else { return [] }
+        return parse(data, provider: provider)
+    }
+
+    static func parse(_ data: Data, provider: AgentProvider) -> [AgentModelCatalogEntry] {
+        guard data.count <= 4 * 1024 * 1024,
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
+        var entries: [String: AgentModelCatalogEntry] = [:]
+        if provider == .codex {
+            for row in (root["models"] as? [[String: Any]] ?? []).prefix(256) {
+                guard let id = row["slug"] as? String, AgentModelPreference.validModelID(id),
+                      row["visibility"] == nil || row["visibility"] as? String == "list" else { continue }
+                let levels = (row["supported_reasoning_levels"] as? [[String: Any]])?
+                    .compactMap { $0["effort"] as? String }
+                    .filter { provider.reasoningEfforts.contains($0) }
+                entries[id] = AgentModelCatalogEntry(id: id, efforts: levels)
+            }
+        } else if provider == .claude {
+            func collect(_ ids: [String]) {
+                for raw in ids.prefix(256) {
+                    let id = raw.split(separator: "[", maxSplits: 1).first.map(String.init) ?? raw
+                    guard id.hasPrefix("claude-"), AgentModelPreference.validModelID(id), entries.count < 256 else { continue }
+                    entries[id] = AgentModelCatalogEntry(id: id, efforts: nil)
+                }
+            }
+            if let offers = root["autoCompactOffer"] as? [String: [String: Any]] {
+                for offer in offers.values.prefix(256) { collect(Array(offer.keys)) }
+            }
+            if let projects = root["projects"] as? [String: [String: Any]] {
+                for project in projects.values.prefix(256) {
+                    if let usage = project["lastModelUsage"] as? [String: Any] { collect(Array(usage.keys)) }
+                }
+            }
+        }
+        return entries.values.sorted { $0.id < $1.id }
     }
 }
 

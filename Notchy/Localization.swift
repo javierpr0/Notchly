@@ -90,6 +90,14 @@ final class L10n {
     var launchAgent: String { isSpanish ? "Iniciar agente" : "Launch agent" }
     var preferredProjectAgent: String { isSpanish ? "Agente de proyecto" : "Project agent" }
     var agentAutomatic: String { isSpanish ? "Automático" : "Automatic" }
+    var agentLoadCachedModels: String { isSpanish ? "Leer modelos locales" : "Load local models" }
+    var agentCachedModels: String { isSpanish ? "Modelos de la caché local" : "Locally cached models" }
+    var agentCachedModelsEmpty: String { isSpanish ? "Sin catálogo local. Introduce un ID o usa el predeterminado." : "No local catalog. Enter a model ID or use the default." }
+    var agentModelDefault: String { isSpanish ? "Modelo (vacío = predeterminado)" : "Model (empty = default)" }
+    var agentEffort: String { isSpanish ? "Esfuerzo" : "Reasoning effort" }
+    var agentDefault: String { isSpanish ? "Predeterminado" : "Provider default" }
+    var agentInvalidPreferences: String { isSpanish ? "Modelo o esfuerzo no válido" : "Invalid model or effort" }
+    var agentModelNewOnly: String { isSpanish ? "Solo sesiones nuevas. El CLI valida disponibilidad." : "New sessions only. The CLI validates availability." }
     var agentProvider: String { isSpanish ? "Agente" : "Agent" }
     var agentInstalled: String { isSpanish ? "CLI disponible" : "CLI available" }
     var agentNotInstalled: String { isSpanish ? "CLI no encontrado" : "CLI not found" }

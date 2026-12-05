@@ -67,6 +67,9 @@ struct PanelContentView: View {
     @State private var showAgentMenu = false
     @State private var selectedProvider: AgentProvider = .claude
     @State private var availableProviders: Set<AgentProvider>?
+    @State private var modelCatalog: [AgentProvider: [AgentModelCatalogEntry]] = [:]
+    @State private var loadingModelCatalog: Set<AgentProvider> = []
+    @State private var modelPreferences = AgentModelPreference.load(from: UserDefaults.standard.data(forKey: AgentModelPreference.defaultsKey))
     @State private var showTaskQueue = false
     @State private var queuedTaskDraft = ""
     @State private var claudeUseChrome = false
@@ -476,14 +479,20 @@ struct PanelContentView: View {
         return parts.joined(separator: " ")
     }
 
-    private func commandForSelectedAgent(mode: String = "new") -> String {
-        if selectedProvider == .claude { return buildClaudeCommand(mode: mode) }
-        if selectedProvider == .openCode && mode == "continue" { return "opencode --continue" }
-        return selectedProvider.launchCommand
+    private func commandForSelectedAgent(mode: String = "new") -> String? {
+        let command: String
+        if selectedProvider == .claude { command = buildClaudeCommand(mode: mode) }
+        else if selectedProvider == .openCode && mode == "continue" { command = "opencode --continue" }
+        else { command = selectedProvider.launchCommand }
+        let preference = modelPreferences[selectedProvider] ?? AgentModelPreference()
+        if mode == "new", !preference.effort.isEmpty,
+           let levels = modelCatalog[selectedProvider]?.first(where: { $0.id == preference.model })?.efforts,
+           !levels.contains(preference.effort) { return nil }
+        return preference.command(command, for: selectedProvider, resuming: mode != "new")
     }
 
     private func launchSelectedAgent(mode: String = "new", inCurrentPane: Bool = false) {
-        let command = commandForSelectedAgent(mode: mode)
+        guard let command = commandForSelectedAgent(mode: mode) else { return }
         showAgentMenu = false
         if inCurrentPane {
             sessionStore.launchAgent(command: command)
@@ -566,7 +575,97 @@ struct PanelContentView: View {
         .frame(width: 280)
     }
 
-    @ViewBuilder
+    private var modelPreferenceControls: some View {
+        let provider = selectedProvider
+        let preference = modelPreferences[provider] ?? AgentModelPreference()
+        let catalog = modelCatalog[provider]
+        let efforts = catalog?.first(where: { $0.id == preference.model })?.efforts ?? provider.reasoningEfforts
+        let valid = commandForSelectedAgent() != nil
+        return VStack(alignment: .leading, spacing: 4) {
+            if provider.supportsModelSelection {
+                TextField(L10n.shared.agentModelDefault, text: Binding(
+                    get: { modelPreferences[provider]?.model ?? "" },
+                    set: { value in
+                        var next = modelPreferences[provider] ?? AgentModelPreference()
+                        next.model = value
+                        modelPreferences[provider] = next
+                    }
+                ))
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 11))
+            }
+            if provider == .claude || provider == .codex {
+                Button(L10n.shared.agentLoadCachedModels) {
+                    loadingModelCatalog.insert(provider)
+                    let home = FileManager.default.homeDirectoryForCurrentUser
+                    let codexHome = ProcessInfo.processInfo.environment["CODEX_HOME"].flatMap {
+                        $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil
+                    }
+                    Task {
+                        let models = await Task.detached(priority: .utility) {
+                            AgentModelCatalog.read(provider: provider, home: home, codexHome: codexHome)
+                        }.value
+                        modelCatalog[provider] = models
+                        loadingModelCatalog.remove(provider)
+                    }
+                }
+                .font(.system(size: 10))
+                .disabled(loadingModelCatalog.contains(provider))
+                if let catalog, !catalog.isEmpty {
+                    Menu(L10n.shared.agentCachedModels) {
+                        ForEach(catalog, id: \.id) { entry in
+                            Button(entry.id) {
+                                var next = modelPreferences[provider] ?? AgentModelPreference()
+                                next.model = entry.id
+                                modelPreferences[provider] = next
+                            }
+                        }
+                    }
+                    .font(.system(size: 11))
+                } else if catalog != nil {
+                    Text(L10n.shared.agentCachedModelsEmpty).font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+            }
+            if !provider.reasoningEfforts.isEmpty {
+                Picker(L10n.shared.agentEffort, selection: Binding(
+                    get: { modelPreferences[provider]?.effort ?? "" },
+                    set: { value in
+                        var next = modelPreferences[provider] ?? AgentModelPreference()
+                        next.effort = value
+                        modelPreferences[provider] = next
+                    }
+                )) {
+                    Text(L10n.shared.agentDefault).tag("")
+                    ForEach(efforts, id: \.self) { value in Text(value).tag(value) }
+                    if !preference.effort.isEmpty && !efforts.contains(preference.effort) {
+                        Text(preference.effort + " (?)").tag(preference.effort)
+                    }
+                }
+                .font(.system(size: 11))
+            }
+            if !valid {
+                Text(L10n.shared.agentInvalidPreferences)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.red)
+            } else if provider.supportsModelSelection {
+                Text(L10n.shared.agentModelNewOnly)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .onChange(of: modelPreferences) {
+            var saved = AgentModelPreference.load(from: UserDefaults.standard.data(forKey: AgentModelPreference.defaultsKey))
+            for (provider, preference) in modelPreferences where preference.arguments(for: provider) != nil {
+                if !preference.effort.isEmpty,
+                   let levels = modelCatalog[provider]?.first(where: { $0.id == preference.model })?.efforts,
+                   !levels.contains(preference.effort) { continue }
+                saved[provider] = preference
+            }
+            UserDefaults.standard.set(AgentModelPreference.encode(saved), forKey: AgentModelPreference.defaultsKey)
+        }
+    }
+
     private var agentMenuContent: some View {
         VStack(alignment: .leading, spacing: 4) {
             Picker(L10n.shared.agentProvider, selection: $selectedProvider) {
@@ -586,17 +685,19 @@ struct PanelContentView: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
 
+            modelPreferenceControls
             Divider()
             VStack(alignment: .leading, spacing: 0) {
                 agentMenuItem(title: L10n.shared.newSessionTitle, subtitle: L10n.shared.newAgentTab,
                                icon: "plus.circle.fill", color: .green) {
                     launchSelectedAgent()
                 }
+                .disabled(commandForSelectedAgent() == nil)
                 agentMenuItem(title: L10n.shared.currentAgentPane, subtitle: L10n.shared.startFresh,
                                icon: "terminal", color: .blue) {
                     launchSelectedAgent(inCurrentPane: true)
                 }
-                .disabled(!sessionStore.canLaunchAgent)
+                .disabled(!sessionStore.canLaunchAgent || commandForSelectedAgent() == nil)
 
                 if selectedProvider.supportsManagedQueue {
                     agentMenuItem(title: L10n.shared.continueTitle, subtitle: L10n.shared.continueLastSession,

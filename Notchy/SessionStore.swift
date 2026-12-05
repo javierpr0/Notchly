@@ -31,6 +31,8 @@ class SessionStore {
     var sessions: [TerminalSession] = []
     var activeSessionId: UUID?
     var showAttentionCenter = false
+    var showQuotaCenter = false
+    let quotaCache = ProviderQuotaCache()
     /// Sessions with output that arrived while they were not the active tab.
     /// Ephemeral (not persisted); cleared when the user opens the tab.
     var unreadSessionIds: Set<UUID> = []
@@ -1284,6 +1286,17 @@ class SessionStore {
         startNextQueuedTaskIfPossible(for: sessions[index].id)
         updateSleepPrevention()
         persistSessions()
+    }
+
+    func openQuotaCenter() {
+        showQuotaCenter = true
+        setDialogVisible(true, owner: "quota-center")
+        NotificationCenter.default.post(name: .NotchyShowPanel, object: nil)
+    }
+
+    func closeQuotaCenter() {
+        showQuotaCenter = false
+        setDialogVisible(false, owner: "quota-center")
     }
 
     func openAttentionCenter() {

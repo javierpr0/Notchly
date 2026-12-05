@@ -98,6 +98,23 @@ final class L10n {
     var agentDefault: String { isSpanish ? "Predeterminado" : "Provider default" }
     var agentInvalidPreferences: String { isSpanish ? "Modelo o esfuerzo no válido" : "Invalid model or effort" }
     var agentModelNewOnly: String { isSpanish ? "Solo sesiones nuevas. El CLI valida disponibilidad." : "New sessions only. The CLI validates availability." }
+    var quotaCenter: String { isSpanish ? "Cuotas y consumo" : "Quota and usage" }
+    var quotaCenterHint: String { isSpanish ? "Lectura por proveedor, sin consultas en segundo plano" : "Per-provider reading, no background requests" }
+    var quotaEnable: String { isSpanish ? "Permitir consulta" : "Allow reading" }
+    var quotaRead: String { isSpanish ? "Consultar" : "Read" }
+    var quotaDisabled: String { isSpanish ? "Desactivado" : "Disabled" }
+    var quotaStale: String { isSpanish ? "Dato antiguo" : "Stale reading" }
+    var quotaReset: String { isSpanish ? "Reinicio" : "Reset" }
+    var quotaResetUnknown: String { isSpanish ? "Reinicio no informado" : "Reset not reported" }
+    var quotaRetry: String { isSpanish ? "Disponible para reintentar" : "Retry available" }
+    var quotaUnavailable: String { isSpanish ? "No disponible o sin credenciales compatibles" : "Unavailable or no compatible credentials" }
+    var quotaAuthentication: String { isSpanish ? "El proveedor rechazó la autenticación" : "Provider rejected authentication" }
+    var quotaNetwork: String { isSpanish ? "No se pudo consultar el proveedor" : "Provider request failed" }
+    var quotaInvalidResponse: String { isSpanish ? "Respuesta sin cuotas reconocidas" : "No recognized quota in response" }
+    var quotaLimited: String { isSpanish ? "Límite de consultas; espera antes de reintentar" : "Request limit; wait before retrying" }
+    var quotaClaudeHint: String { isSpanish ? "Claude: abre /usage en su terminal o exporta el statusline oficial. No se accede a tokens." : "Claude: open /usage in its terminal or export the official statusline. No tokens are accessed." }
+    var quotaOpenCodeHint: String { isSpanish ? "OpenCode Go: usa la clave local solo para la consulta oficial de Go." : "OpenCode Go: uses the local key only for the official Go usage request." }
+    var quotaCodexHint: String { isSpanish ? "Codex: consulta su App Server local sin abrir hilos ni enviar prompts." : "Codex: reads its local App Server without opening threads or sending prompts." }
     var promptNavigation: String { isSpanish ? "Ir a un prompt anterior" : "Go to a previous prompt" }
     var promptNavigationEmpty: String { isSpanish ? "No se identificaron prompts en el scrollback reciente." : "No prompts found in recent scrollback." }
     var promptNavigationStale: String { isSpanish ? "El prompt ya no está disponible o su posición cambió. Actualiza la lista." : "The prompt is no longer available or moved. Refresh the list." }

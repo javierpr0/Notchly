@@ -40,6 +40,7 @@
 		BF00003D000000000000003D /* ExternalSessionIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF00002D000000000000002D /* ExternalSessionIndex.swift */; };
 		BF00003E000000000000003E /* AgentTaskProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF00002E000000000000002E /* AgentTaskProgress.swift */; };
 		BF00003F000000000000003F /* TerminalPromptNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF00002F000000000000002F /* TerminalPromptNavigation.swift */; };
+		BF0000420000000000000042 /* ProviderQuota.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000410000000000000041 /* ProviderQuota.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -76,6 +77,7 @@
 		BF00002D000000000000002D /* ExternalSessionIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ExternalSessionIndex.swift; path = Notchy/ExternalSessionIndex.swift; sourceTree = SOURCE_ROOT; };
 		BF00002E000000000000002E /* AgentTaskProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AgentTaskProgress.swift; path = Notchy/AgentTaskProgress.swift; sourceTree = SOURCE_ROOT; };
 		BF00002F000000000000002F /* TerminalPromptNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TerminalPromptNavigation.swift; path = Notchy/TerminalPromptNavigation.swift; sourceTree = SOURCE_ROOT; };
+		BF0000410000000000000041 /* ProviderQuota.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProviderQuota.swift; path = Notchy/ProviderQuota.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -169,6 +171,7 @@
 				BF00002D000000000000002D /* ExternalSessionIndex.swift */,
 				BF00002E000000000000002E /* AgentTaskProgress.swift */,
 				BF00002F000000000000002F /* TerminalPromptNavigation.swift */,
+				BF0000410000000000000041 /* ProviderQuota.swift */,
 				BE0000100000000000000010 /* AgentQueuePolicy.swift */,
 			);
 			name = "Tested Sources";
@@ -314,6 +317,7 @@
 				BF00003D000000000000003D /* ExternalSessionIndex.swift in Sources */,
 				BF00003E000000000000003E /* AgentTaskProgress.swift in Sources */,
 				BF00003F000000000000003F /* TerminalPromptNavigation.swift in Sources */,
+				BF0000420000000000000042 /* ProviderQuota.swift in Sources */,
 				BE00001F000000000000001F /* AgentQueuePolicy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

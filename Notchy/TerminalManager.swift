@@ -1672,6 +1672,17 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         (terminals[paneId] as? ClickThroughTerminalView)?.agentQueueEndpoint()
     }
 
+    func visibleClaudeQuotaText(for paneId: UUID) -> String? {
+        guard let view = terminals[paneId] as? ClickThroughTerminalView,
+              AgentProcessProbe.owner(pid: view.process.shellPid, descriptor: view.process.childfd,
+                                      running: view.process.running).provider == .claude,
+              !view.canScroll || view.scrollPosition >= 1 else { return nil }
+        let terminal = view.getTerminal()
+        return (max(0, terminal.rows - 40)..<terminal.rows).compactMap {
+            terminal.getLine(row: $0)?.translateToString(trimRight: true)
+        }.joined(separator: "\n")
+    }
+
     func promptBuffer(for paneId: UUID) -> (Data, Int, Int, UUID)? {
         guard let view = terminals[paneId] as? ClickThroughTerminalView else { return nil }
         let terminal = view.getTerminal()

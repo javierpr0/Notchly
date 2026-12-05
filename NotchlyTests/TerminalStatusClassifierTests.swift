@@ -19,6 +19,23 @@ final class TerminalStatusClassifierTests: XCTestCase {
         return TerminalStatusClassifier.evaluate(tailLines: rows, owner: owner, previous: previous).status
     }
 
+    func testStatusIdentityIgnoresTransientNonAgentJobsOnly() {
+        let first = TerminalOwner.other(.init(pid: 1, executable: "/bin/sleep"))
+        let second = TerminalOwner.other(.init(pid: 2, executable: "/bin/cat"))
+        XCTAssertNotEqual(first, second)
+        XCTAssertTrue(first.sharesStatusIdentity(with: second))
+        XCTAssertTrue(first.sharesStatusIdentity(with: .shell))
+        XCTAssertFalse(first.sharesStatusIdentity(with: .unknown))
+        XCTAssertFalse(first.sharesStatusIdentity(with: .stopped))
+
+        let agent = TerminalOwner.agent(.claude, .init(pid: 3, executable: "/bin/claude"))
+        let replacement = TerminalOwner.agent(.claude, .init(pid: 4, executable: "/bin/claude"))
+        XCTAssertTrue(agent.sharesStatusIdentity(with: agent))
+        XCTAssertFalse(agent.sharesStatusIdentity(with: replacement))
+        XCTAssertFalse(agent.sharesStatusIdentity(with: first))
+        XCTAssertFalse(agent.sharesStatusIdentity(with: .unknown))
+    }
+
     func testShellAndUnknownOwnerDoNotTriggerAgentStatusFromScrollback() {
         let rows = ["✻ Thinking…", "Esc to cancel"]
         XCTAssertEqual(TerminalStatusClassifier.evaluate(tailLines: rows, owner: .shell, previous: .working).status, .idle)

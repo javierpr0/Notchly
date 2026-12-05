@@ -799,7 +799,7 @@ class SessionStore {
 
     func updateTerminalOwner(_ paneId: UUID, owner: TerminalOwner) {
         guard let index = sessionIndex(forPane: paneId), !sessions[index].isSleeping,
-              sessions[index].paneOwners[paneId] != owner else { return }
+              sessions[index].paneOwners[paneId]?.sharesStatusIdentity(with: owner) != true else { return }
         // A process replacement is not an agent completing its turn.
         terminalDidExit(paneId)
         sessions[index].paneOwners[paneId] = owner

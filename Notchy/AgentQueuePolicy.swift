@@ -347,6 +347,17 @@ nonisolated enum TerminalOwner: Equatable, Sendable {
         if case .agent(let provider, _) = self { return provider }
         return nil
     }
+
+    // Ordinary jobs can change PID on every line of a shell loop. They have
+    // the same presentation state; keep exact identity for interactive gates.
+    func sharesStatusIdentity(with other: Self) -> Bool {
+        switch (self, other) {
+        case (.shell, .shell), (.shell, .other), (.other, .shell), (.other, .other):
+            return true
+        default:
+            return self == other
+        }
+    }
 }
 
 nonisolated struct TerminalStopTarget: Equatable, Sendable {

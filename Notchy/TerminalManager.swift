@@ -548,11 +548,19 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
 
     private func evaluateStatus(for id: UUID) {
         updateAgentQueueState()
-        guard let tailLines = extractTailLines(maxRows: Self.statusScanRows) else { return }
         let owner = currentOwner()
-        if owner != lastOwner {
+        if !owner.sharesStatusIdentity(with: lastOwner) {
             lastTurnStatus = owner.provider == nil ? .idle : .unknown
             lastOwner = owner
+        }
+        // Only recognized agents need screen text for status or attachments.
+        // The fresh owner probe still runs for every evaluation.
+        let tailLines: [String]
+        if owner.provider != nil {
+            guard let lines = extractTailLines(maxRows: Self.statusScanRows) else { return }
+            tailLines = lines
+        } else {
+            tailLines = []
         }
         let reading = TerminalStatusClassifier.evaluate(tailLines: tailLines, owner: owner, previous: lastTurnStatus)
         lastTurnStatus = reading.status

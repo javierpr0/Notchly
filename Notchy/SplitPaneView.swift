@@ -197,6 +197,8 @@ struct PaneControlsView: View {
     @State private var isHovering = false
     @State private var showPreviousOutput = false
     @State private var showPromptNavigation = false
+    @State private var showImageAttachment = false
+    private var imageAttachmentOwner: String { "image-attachment-" + paneId.uuidString }
     private var promptNavigationOwner: String { "prompt-navigation-" + paneId.uuidString }
     private var previousOutputOwner: String { "previous-output-" + paneId.uuidString }
 
@@ -224,6 +226,32 @@ struct PaneControlsView: View {
                         }
                     }.padding(12).frame(width: 470, height: 300)
                 }
+            }
+            if let image = sessionStore.imageAttachments[paneId] {
+                Button { showImageAttachment = true } label: {
+                    if let thumbnail = image.thumbnail {
+                        Image(decorative: thumbnail, scale: 1).resizable().scaledToFit().frame(width: 20, height: 18)
+                    } else {
+                        Image(systemName: "photo").font(.system(size: 11)).frame(width: 20, height: 18)
+                    }
+                }.buttonStyle(.plain)
+                    .help(L10n.shared.imageAttachment)
+                    .accessibilityLabel(L10n.shared.imageAttachment)
+                    .popover(isPresented: $showImageAttachment) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(L10n.shared.imageAttachment).font(.headline)
+                            if let current = sessionStore.imageAttachments[paneId] {
+                                Text(current.token ?? L10n.shared.imageAttachmentUnconfirmed).font(.caption).foregroundStyle(.secondary)
+                                if let thumbnail = current.thumbnail {
+                                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFit().frame(maxWidth: 400, maxHeight: 300)
+                                }
+                            }
+                            Button(L10n.shared.imageAttachmentClear) {
+                                sessionStore.clearImageAttachment(paneId)
+                                showImageAttachment = false
+                            }
+                        }.padding(12)
+                    }
             }
             if sessionStore.activeSession?.paneOwners[paneId]?.provider != nil {
                 Button { showPromptNavigation = true } label: {
@@ -269,9 +297,12 @@ struct PaneControlsView: View {
         .onChange(of: showPreviousOutput) { sessionStore.setDialogVisible(showPreviousOutput, owner: previousOutputOwner) }
         .onChange(of: sessionStore.previousOutput(for: paneId) == nil) { if sessionStore.previousOutput(for: paneId) == nil { showPreviousOutput = false } }
         .onChange(of: showPromptNavigation) { sessionStore.setDialogVisible(showPromptNavigation, owner: promptNavigationOwner) }
+        .onChange(of: showImageAttachment) { sessionStore.setDialogVisible(showImageAttachment, owner: imageAttachmentOwner) }
+        .onChange(of: sessionStore.imageAttachments[paneId] == nil) { if sessionStore.imageAttachments[paneId] == nil { showImageAttachment = false } }
         .onDisappear {
             sessionStore.setDialogVisible(false, owner: previousOutputOwner)
             sessionStore.setDialogVisible(false, owner: promptNavigationOwner)
+            sessionStore.setDialogVisible(false, owner: imageAttachmentOwner)
         }
         .onHover { hovering in
             withAnimation(DS.Motion.swift) { isHovering = hovering }

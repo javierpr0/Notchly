@@ -42,6 +42,7 @@
 		BF00003F000000000000003F /* TerminalPromptNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF00002F000000000000002F /* TerminalPromptNavigation.swift */; };
 		BF0000420000000000000042 /* ProviderQuota.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000410000000000000041 /* ProviderQuota.swift */; };
 		BF0000440000000000000044 /* LocalUsageIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000430000000000000043 /* LocalUsageIndex.swift */; };
+		BF0000460000000000000046 /* ImageAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000450000000000000045 /* ImageAttachment.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -80,6 +81,7 @@
 		BF00002F000000000000002F /* TerminalPromptNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TerminalPromptNavigation.swift; path = Notchy/TerminalPromptNavigation.swift; sourceTree = SOURCE_ROOT; };
 		BF0000410000000000000041 /* ProviderQuota.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProviderQuota.swift; path = Notchy/ProviderQuota.swift; sourceTree = SOURCE_ROOT; };
 		BF0000430000000000000043 /* LocalUsageIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalUsageIndex.swift; path = Notchy/LocalUsageIndex.swift; sourceTree = SOURCE_ROOT; };
+		BF0000450000000000000045 /* ImageAttachment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ImageAttachment.swift; path = Notchy/ImageAttachment.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -175,6 +177,7 @@
 				BF00002F000000000000002F /* TerminalPromptNavigation.swift */,
 				BF0000410000000000000041 /* ProviderQuota.swift */,
 				BF0000430000000000000043 /* LocalUsageIndex.swift */,
+				BF0000450000000000000045 /* ImageAttachment.swift */,
 				BE0000100000000000000010 /* AgentQueuePolicy.swift */,
 			);
 			name = "Tested Sources";
@@ -322,6 +325,7 @@
 				BF00003F000000000000003F /* TerminalPromptNavigation.swift in Sources */,
 				BF0000420000000000000042 /* ProviderQuota.swift in Sources */,
 				BF0000440000000000000044 /* LocalUsageIndex.swift in Sources */,
+				BF0000460000000000000046 /* ImageAttachment.swift in Sources */,
 				BE00001F000000000000001F /* AgentQueuePolicy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

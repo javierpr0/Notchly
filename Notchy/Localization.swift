@@ -127,6 +127,9 @@ final class L10n {
     var quotaClaudeHint: String { isSpanish ? "Claude: abre /usage en su terminal o exporta el statusline oficial. No se accede a tokens." : "Claude: open /usage in its terminal or export the official statusline. No tokens are accessed." }
     var quotaOpenCodeHint: String { isSpanish ? "OpenCode Go: usa la clave local solo para la consulta oficial de Go." : "OpenCode Go: uses the local key only for the official Go usage request." }
     var quotaCodexHint: String { isSpanish ? "Codex: consulta su App Server local sin abrir hilos ni enviar prompts." : "Codex: reads its local App Server without opening threads or sending prompts." }
+    var imageAttachment: String { isSpanish ? "Última imagen pegada" : "Last pasted image" }
+    var imageAttachmentUnconfirmed: String { isSpanish ? "Pegado solicitado; el agente aún no lo ha confirmado." : "Paste requested; agent has not confirmed it." }
+    var imageAttachmentClear: String { isSpanish ? "Quitar vista previa" : "Remove preview" }
     var promptNavigation: String { isSpanish ? "Ir a un prompt anterior" : "Go to a previous prompt" }
     var promptNavigationEmpty: String { isSpanish ? "No se identificaron prompts en el scrollback reciente." : "No prompts found in recent scrollback." }
     var promptNavigationStale: String { isSpanish ? "El prompt ya no está disponible o su posición cambió. Actualiza la lista." : "The prompt is no longer available or moved. Refresh the list." }

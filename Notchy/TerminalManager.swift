@@ -313,6 +313,11 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self = self, self.window?.firstResponder === self else { return event }
 
+            if event.modifierFlags.intersection([.command, .control, .option, .shift]) == .control,
+               event.charactersIgnoringModifiers?.lowercased() == "v", self.pasteNativeImage() {
+                return nil
+            }
+
             // Ghost text: Tab accepts full suggestion, Right arrow accepts it too
             if self.currentGhostSuggestion != nil {
                 let mods = event.modifierFlags.intersection([.shift, .option, .control, .command])
@@ -555,6 +560,9 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         Task { @MainActor in
             guard TerminalManager.shared.terminals[id] === self else { return }
             SessionStore.shared.updateTerminalOwner(id, owner: owner)
+            if owner.provider == .claude || owner.provider == .codex {
+                SessionStore.shared.observeImageAttachment(pane: id, instance: self.agentInstanceId, rows: tailLines)
+            }
             SessionStore.shared.noteOutput(forPane: id)
             if let summary = reading.summary {
                 SessionStore.shared.paneCompletionInfo[id] = PaneCompletionInfo(summary: summary, hadError: reading.hadError)
@@ -1154,7 +1162,43 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         paste(self)
     }
 
+    private func pasteNativeImage() -> Bool {
+        let owner = currentOwner()
+        guard let provider = owner.provider, [.claude, .codex].contains(provider) else { return false }
+        let pasteboard = NSPasteboard.general
+        guard let type = pasteboard.availableType(from: [.png, .tiff]) else { return false }
+        guard let pane = sessionId, TerminalManager.shared.terminals[pane] === self,
+              let rows = extractTailLines(maxRows: Self.statusScanRows),
+              let key = ImagePastePolicy.key(owner: owner, foregroundPID: tcgetpgrp(process.childfd),
+                                            status: TerminalStatusClassifier.evaluate(tailLines: rows, owner: owner, previous: lastTurnStatus).status) else {
+            return true
+        }
+        var receipt = ImageAttachment(instanceId: agentInstanceId, beforeTokens: ImagePastePolicy.tokens(rows))
+        if let prior = SessionStore.shared.imageAttachments[pane], prior.token == nil, prior.expiresAt >= Date() {
+            receipt.ambiguous = true
+        }
+        let revision = pasteboard.changeCount
+        let data = pasteboard.data(forType: type)
+        guard pasteboard.changeCount == revision, currentOwner() == owner,
+              let refreshed = extractTailLines(maxRows: Self.statusScanRows),
+              ImagePastePolicy.key(owner: owner, foregroundPID: tcgetpgrp(process.childfd),
+                                   status: TerminalStatusClassifier.evaluate(tailLines: refreshed, owner: owner, previous: lastTurnStatus).status) != nil else { return true }
+        clearGhostText()
+        SessionStore.shared.beginImageAttachment(receipt, pane: pane)
+        send(txt: key)
+        if let data, data.count <= PreviewFileLoader.maxBytes {
+            let receiptID = receipt.id
+            Task { [weak self] in
+                let thumbnail = await Task.detached(priority: .utility) { ImagePastePolicy.thumbnail(data) }.value
+                guard let self, TerminalManager.shared.terminals[pane] === self else { return }
+                SessionStore.shared.setImageThumbnail(thumbnail, pane: pane, receipt: receiptID)
+            }
+        }
+        return true
+    }
+
     override func paste(_ sender: Any) {
+        if pasteNativeImage() { return }
         guard let text = NSPasteboard.general.string(forType: .string) else { return }
         guard let packet = TerminalPastePolicy.packet(for: text, bracketed: getTerminal().bracketedPasteMode) else { return }
         clearGhostText()
@@ -1712,6 +1756,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
 
     func destroyTerminal(for paneId: UUID, forgetAgent: Bool = false) {
         SessionStore.shared.clearPreviousOutput(for: paneId)
+        SessionStore.shared.clearImageAttachment(paneId)
         SessionStore.shared.clearPaneNotification(paneId)
         if forgetAgent { agentOverrides.removeValue(forKey: paneId) }
         if let terminal = terminals.removeValue(forKey: paneId) as? ClickThroughTerminalView {

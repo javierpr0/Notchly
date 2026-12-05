@@ -164,6 +164,34 @@ class SessionStore {
     private let sessionFiles = SessionFileStore()
     let externalSessions = ExternalSessionIndex()
     var conversationErrors: [UUID: String] = [:]
+    private(set) var imageAttachments: [UUID: ImageAttachment] = [:]
+    private var imageAttachmentOrder: [UUID] = []
+
+    func beginImageAttachment(_ attachment: ImageAttachment, pane: UUID) {
+        clearImageAttachment(pane)
+        imageAttachments[pane] = attachment
+        imageAttachmentOrder.append(pane)
+        while imageAttachmentOrder.count > 8 { clearImageAttachment(imageAttachmentOrder[0]) }
+    }
+
+    func setImageThumbnail(_ thumbnail: CGImage?, pane: UUID, receipt: UUID) {
+        guard imageAttachments[pane]?.id == receipt else { return }
+        imageAttachments[pane]?.thumbnail = thumbnail
+    }
+
+    func observeImageAttachment(pane: UUID, instance: UUID, rows: [String]) {
+        guard var value = imageAttachments[pane], value.instanceId == instance else { return }
+        let previous = value.token
+        let ambiguous = value.ambiguous
+        value.observe(rows)
+        if previous != value.token || ambiguous != value.ambiguous { imageAttachments[pane] = value }
+    }
+
+    func clearImageAttachment(_ pane: UUID) {
+        imageAttachments.removeValue(forKey: pane)
+        imageAttachmentOrder.removeAll { $0 == pane }
+    }
+
     private var closedTabs = ClosedTabStack()
     private var previousOutputCache = RecentOutputCache()
     private var previousOutputTokens: [UUID: UUID] = [:]
@@ -215,6 +243,8 @@ class SessionStore {
                 self.previousOutputEpoch = epoch
                 self.previousOutputTokens.removeAll()
                 self.previousOutputCache.clear()
+                self.imageAttachments.removeAll()
+                self.imageAttachmentOrder.removeAll()
             }
         }
         requestNotificationPermission()
@@ -777,6 +807,7 @@ class SessionStore {
     }
 
     func terminalDidExit(_ paneId: UUID) {
+        clearImageAttachment(paneId)
         clearPaneNotification(paneId)
         completionTransitionTasks.removeValue(forKey: paneId)?.cancel()
         paneCompletionInfo.removeValue(forKey: paneId)

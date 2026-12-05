@@ -4,7 +4,7 @@ import Darwin
 nonisolated enum BoundedFileIO {
     enum Failure: Error { case invalidFile, tooLarge, writeFailed }
 
-    static func read(at url: URL, maxBytes: Int, tail: Bool = false, discardLeadingLine: Bool = false, privateFile: Bool = false,
+    static func read(at url: URL, maxBytes: Int, tail: Bool = false, discardLeadingLine: Bool = false, privateFile: Bool = false, allowPrefix: Bool = false,
                      checkCancellation: () throws -> Void = {}) throws -> Data {
         try checkCancellation()
         if privateFile { try prepareDirectory(url.deletingLastPathComponent()) }
@@ -19,7 +19,7 @@ nonisolated enum BoundedFileIO {
             guard info.st_uid == getuid() else { throw Failure.invalidFile }
             guard fchmod(descriptor, 0o600) == 0 else { throw posixError(at: url) }
         }
-        if !tail && info.st_size > maxBytes { throw Failure.tooLarge }
+        if !tail && !allowPrefix && info.st_size > maxBytes { throw Failure.tooLarge }
         if tail && info.st_size > maxBytes {
             try handle.seek(toOffset: UInt64(info.st_size - off_t(maxBytes)))
         }
@@ -31,7 +31,7 @@ nonisolated enum BoundedFileIO {
             result.append(chunk)
         }
         try checkCancellation()
-        if !tail && result.count == maxBytes, !(try handle.read(upToCount: 1) ?? Data()).isEmpty {
+        if !tail && !allowPrefix && result.count == maxBytes, !(try handle.read(upToCount: 1) ?? Data()).isEmpty {
             throw Failure.tooLarge
         }
         if tail && discardLeadingLine && info.st_size > maxBytes {

@@ -17,7 +17,10 @@ jobs:
     permissions:
       contents: write
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 90
+    env:
+      APPLE_SIGNING_IDENTITY: 'Developer ID Application: Ticketero LLC (9Y4W6PM474)'
+      NOTCHLY_SIGNING_ENV: /dev/null
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,6 +43,37 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
+      - name: Import Apple distribution credentials
+        env:
+          APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -eu
+          : "${APPLE_DEVELOPER_ID_P12:?Missing Developer ID certificate}"
+          : "${APPLE_DEVELOPER_ID_PASSWORD:?Missing certificate password}"
+          : "${APPLE_API_KEY_P8:?Missing Apple API key}"
+          : "${APPLE_API_KEY:?Missing Apple API key ID}"
+          : "${APPLE_API_ISSUER:?Missing Apple API issuer}"
+          umask 077
+          SIGNING_DIR="$RUNNER_TEMP/notchly-signing"
+          mkdir -m 700 "$SIGNING_DIR"
+          printf '%s' "$APPLE_DEVELOPER_ID_P12" | base64 -D > "$SIGNING_DIR/identity.p12"
+          printf '%s' "$APPLE_API_KEY_P8" | base64 -D > "$SIGNING_DIR/notary.p8"
+          KEYCHAIN="$SIGNING_DIR/distribution.keychain-db"
+          KEYCHAIN_PASSWORD=$(openssl rand -hex 32)
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 7200 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$SIGNING_DIR/identity.p12" -k "$KEYCHAIN" -P "$APPLE_DEVELOPER_ID_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN"
+          rm -f "$SIGNING_DIR/identity.p12"
+          security find-identity -v -p codesigning "$KEYCHAIN" | grep -F "$APPLE_SIGNING_IDENTITY"
+          printf 'APPLE_API_KEY_PATH=%s\n' "$SIGNING_DIR/notary.p8" >> "$GITHUB_ENV"
+
       - name: Build Release
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -53,11 +87,20 @@ jobs:
             -onlyUsePackageVersionsFromResolvedFile \
             MARKETING_VERSION="$VERSION" \
             CURRENT_PROJECT_VERSION="$VERSION" \
-            CODE_SIGN_IDENTITY="-" \
-            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM=9Y4W6PM474 \
+            CODE_SIGN_IDENTITY="$APPLE_SIGNING_IDENTITY" \
+            CODE_SIGNING_REQUIRED=YES \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
+            ENABLE_HARDENED_RUNTIME=YES \
+            OTHER_CODE_SIGN_FLAGS=--timestamp \
             build
 
       - name: Sign, verify and package DMG
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: bash scripts/package-dmg.sh "build-release/Build/Products/Release/Notchly.app" "Notchly.dmg"
 
       - name: Locate Sparkle sign_update
@@ -124,3 +167,14 @@ jobs:
           gh release create "$TAG" Notchly.dmg \
             --verify-tag --title "Notchly $TAG" \
             --generate-notes
+
+      - name: Remove temporary signing credentials
+        if: always()
+        run: |
+          SIGNING_DIR="$RUNNER_TEMP/notchly-signing"
+          if [[ -f "$SIGNING_DIR/distribution.keychain-db" ]]; then
+            security delete-keychain "$SIGNING_DIR/distribution.keychain-db"
+          fi
+          if [[ -d "$SIGNING_DIR" ]]; then
+            rm -rf "$SIGNING_DIR"
+          fi

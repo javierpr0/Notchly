@@ -15,6 +15,8 @@ BUILD_DIR="${2:-$PROJECT_DIR/build-release}"
 mkdir -p "$BUILD_DIR"
 BUILD_DIR=$(cd "$BUILD_DIR" && pwd)
 
+source "$PROJECT_DIR/scripts/distribution-env.sh"
+load_distribution_env
 bash "$PROJECT_DIR/scripts/verify.sh" "$BUILD_DIR"
 xcodebuild -project "$PROJECT_DIR/Notchy.xcodeproj" \
     -scheme Notchy \
@@ -25,8 +27,14 @@ xcodebuild -project "$PROJECT_DIR/Notchy.xcodeproj" \
     -onlyUsePackageVersionsFromResolvedFile \
     MARKETING_VERSION="$VERSION" \
     CURRENT_PROJECT_VERSION="$VERSION" \
-    CODE_SIGN_IDENTITY=- \
-    CODE_SIGNING_REQUIRED=NO \
+    CODE_SIGN_STYLE=Manual \
+    DEVELOPMENT_TEAM="$NOTCHLY_TEAM_ID" \
+    CODE_SIGN_IDENTITY="$APPLE_SIGNING_IDENTITY" \
+    CODE_SIGNING_REQUIRED=YES \
+    CODE_SIGNING_ALLOWED=YES \
+    CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
+    ENABLE_HARDENED_RUNTIME=YES \
+    OTHER_CODE_SIGN_FLAGS=--timestamp \
     build
 
 APP_PATH="$BUILD_DIR/Build/Products/Release/Notchly.app"

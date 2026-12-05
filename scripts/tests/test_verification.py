@@ -106,6 +106,22 @@ if [ "$count" -eq "$FAIL_AT" ]; then exit 37; fi
                         self.assertFalse(output.exists())
                     self.assertFalse(marker.exists())
 
+    def test_release_requires_real_developer_id_and_notarizes_before_publication(self):
+        steps = workflow('release.yml')['jobs']['build']['steps']
+        import_index = next(i for i, step in enumerate(steps) if step.get('name') == 'Import Apple distribution credentials')
+        build_index = next(i for i, step in enumerate(steps) if step.get('name') == 'Build Release')
+        pack_index = next(i for i, step in enumerate(steps) if 'scripts/package-dmg.sh' in step.get('run', ''))
+        publish_index = next(i for i, step in enumerate(steps) if 'gh release create' in step.get('run', ''))
+        self.assertLess(import_index, build_index)
+        self.assertLess(build_index, pack_index)
+        self.assertLess(pack_index, publish_index)
+        self.assertIn('CODE_SIGNING_REQUIRED=YES', steps[build_index]['run'])
+        self.assertIn('DEVELOPMENT_TEAM=9Y4W6PM474', steps[build_index]['run'])
+        self.assertNotIn('CODE_SIGN_IDENTITY="-"', steps[build_index]['run'])
+        self.assertIn('APPLE_DEVELOPER_ID_P12', steps[import_index]['env'])
+        self.assertIn('APPLE_API_KEY_P8', steps[import_index]['env'])
+        self.assertNotIn('continue-on-error', steps[pack_index])
+
     def test_release_appcast_artifact_precedes_publication_without_git_writes(self):
         steps = workflow('release.yml')['jobs']['build']['steps']
         artifacts = [(i, step) for i, step in enumerate(steps)
@@ -118,7 +134,10 @@ if [ "$count" -eq "$FAIL_AT" ]; then exit 37; fi
         self.assertLess(artifact_index, publication)
         for step in steps:
             self.assertNotIn('continue-on-error', step)
-            self.assertNotIn('if', step)
+            if step.get('name') == 'Remove temporary signing credentials':
+                self.assertEqual(step.get('if'), 'always()')
+            else:
+                self.assertNotIn('if', step)
             command = step.get('run', '')
             for mutation in ['git add', 'git commit', 'git push', 'git config', '|| true']:
                 self.assertNotIn(mutation, command)

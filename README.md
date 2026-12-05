@@ -31,16 +31,16 @@ Based on [Notchy](https://github.com/adamlyttleapps/notchy) by Adam Lyttle.
 
 Download the latest `Notchly.dmg` from [Releases](https://github.com/javierpr0/Notchly/releases).
 
-### Important: unsigned app
+### Distribution signing
 
-Notchly is not code-signed with an Apple Developer certificate. On first launch macOS will block it. To allow it:
+New release candidates must be signed with the Ticketero LLC Developer ID Application certificate, use hardened runtime, and be accepted by Apple's notarization service. Older release downloads may predate this signing pipeline.
 
-1. Open the DMG and drag **Notchly.app** to **Applications**
-2. Try to open Notchly — macOS will show "cannot be opened because the developer cannot be verified"
-3. Go to **System Settings → Privacy & Security**
-4. Scroll down — you'll see a message about Notchly being blocked
-5. Click **"Open Anyway"**
-6. Notchly will launch and you won't need to do this again
+Verify a downloaded candidate before installing:
+
+```bash
+codesign --verify --deep --strict /path/to/Notchly.app
+spctl --assess --type execute --verbose=2 /path/to/Notchly.app
+```
 
 ### Build from source
 
@@ -60,9 +60,9 @@ Add the version section and comparison link to `CHANGELOG.md`, then run:
 bash scripts/release.sh 1.2.3
 ```
 
-The scripts require Swift/Python tests, the native terminal and permission-help fixtures and Debug/Release builds before packaging. The bundle version, ad-hoc signature, staged copy and DMG are verified. The result is `build-release/Notchly.dmg`; an optional second argument selects another build directory. The previous DMG is replaced only after the new image passes verification.
+The scripts require Swift/Python tests, the native terminal and permission-help fixtures and Debug/Release builds before packaging. Distribution additionally requires the Ticketero LLC Developer ID, hardened runtime, secure timestamps and accepted notarization of both the app and DMG. The staged and mounted app, signatures and Gatekeeper acceptance are verified. The result is `build-release/Notchly.dmg`; an optional second argument selects another build directory. The previous DMG is replaced only after all checks pass.
 
-Version control and publication are handled separately. CI uses the same packager and provides the generated appcast as an artifact for manual review and commit. Developer ID signing and notarization remain separate distribution work.
+Version control and publication are handled separately. CI uses the same signed packager and provides the generated appcast as an artifact for manual review and commit. The signing configuration and required CI secrets are documented in [Distribution](docs/distribution.md).
 
 ## History privacy
 
@@ -138,16 +138,16 @@ Basado en [Notchy](https://github.com/adamlyttleapps/notchy) por Adam Lyttle.
 
 Descarga el ultimo `Notchly.dmg` desde [Releases](https://github.com/javierpr0/Notchly/releases).
 
-### Importante: app sin firmar
+### Firma de distribución
 
-Notchly no esta firmada con un certificado de Apple Developer. En el primer inicio macOS la bloqueara. Para permitirla:
+Los nuevos candidatos de distribución requieren firma Developer ID Application de Ticketero LLC, hardened runtime y notarización aceptada por Apple. Las descargas de versiones antiguas podrían preceder a este flujo de firma.
 
-1. Abre el DMG y arrastra **Notchly.app** a **Aplicaciones**
-2. Intenta abrir Notchly — macOS mostrara "no se puede abrir porque el desarrollador no se puede verificar"
-3. Ve a **Ajustes del Sistema → Privacidad y Seguridad**
-4. Desplazate hacia abajo — veras un mensaje sobre Notchly bloqueada
-5. Haz clic en **"Abrir de todas formas"**
-6. Notchly se abrira y no necesitaras hacer esto de nuevo
+Verifica el candidato descargado antes de instalarlo:
+
+```bash
+codesign --verify --deep --strict /ruta/Notchly.app
+spctl --assess --type execute --verbose=2 /ruta/Notchly.app
+```
 
 ### Compilar desde codigo fuente
 
@@ -167,9 +167,9 @@ Añade la sección de versión y el enlace de comparación a `CHANGELOG.md`, des
 bash scripts/release.sh 1.2.3
 ```
 
-Los scripts exigen tests Swift/Python, los fixtures nativos de terminal y ayuda de permisos y builds Debug/Release antes de empaquetar. Se verifican la versión del bundle, la firma ad-hoc, la copia temporal y el DMG. El resultado queda en `build-release/Notchly.dmg`; el segundo argumento opcional permite otro directorio de build. El DMG anterior se sustituye solo cuando la imagen nueva pasa la verificación.
+Los scripts exigen tests Swift/Python, los fixtures nativos de terminal y ayuda de permisos y builds Debug/Release antes de empaquetar. La distribución exige firma Developer ID de Ticketero LLC, hardened runtime, timestamps seguros y notarización aceptada de la app y el DMG. Se comprueban las firmas, la app copiada y montada y la aceptación de Gatekeeper. El resultado queda en `build-release/Notchly.dmg`; el segundo argumento opcional permite otro directorio de build. El DMG anterior se sustituye solo cuando pasan todas las comprobaciones.
 
-El versionado y la publicación se gestionan por separado. CI usa el mismo empaquetador y entrega el appcast generado como artefacto para revisión y commit manual. La firma Developer ID y notarización siguen como trabajo de distribución aparte.
+El versionado y la publicación se gestionan por separado. CI usa el mismo empaquetador firmado y entrega el appcast para revisión y commit manual. Consulta [Configuración de distribución](docs/distribution.md) para la identidad y los secretos requeridos.
 
 ## Privacidad del historial
 

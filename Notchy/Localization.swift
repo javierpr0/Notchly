@@ -138,16 +138,12 @@ final class L10n {
     var resourceEmpty: String { isSpanish ? "No se encontraron recursos" : "No resources found" }
     var resourceSearch: String { isSpanish ? "Buscar nombre o descripción" : "Search name or description" }
     var resourceAll: String { isSpanish ? "Todos" : "All" }
-    func resourceState(_ state: AgentResource.State) -> String {
-        switch state {
-        case .available: return isSpanish ? "Disponible" : "Available"
-        case .shadowed: return isSpanish ? "Duplicado" : "Duplicate"
-        case .enabled: return isSpanish ? "Habilitado" : "Enabled"
-        case .disabled: return isSpanish ? "Deshabilitado" : "Disabled"
-        case .configured: return isSpanish ? "Configurado" : "Configured"
-        case .unavailable: return isSpanish ? "No disponible" : "Unavailable"
-        }
-    }
+    var resourceAvailable: String { isSpanish ? "Disponible" : "Available" }
+    var resourceShadowed: String { isSpanish ? "Duplicado" : "Duplicate" }
+    var resourceEnabled: String { isSpanish ? "Habilitado" : "Enabled" }
+    var resourceDisabled: String { isSpanish ? "Deshabilitado" : "Disabled" }
+    var resourceConfigured: String { isSpanish ? "Configurado" : "Configured" }
+    var resourceUnavailable: String { isSpanish ? "No disponible" : "Unavailable" }
     func resourceScope(_ scope: String) -> String {
         guard isSpanish else { return scope }
         switch scope {

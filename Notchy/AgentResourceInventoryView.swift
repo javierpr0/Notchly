@@ -21,6 +21,17 @@ struct AgentResourceInventoryView: View {
         _provider = State(initialValue: AgentResourceScanner.supported.contains(initialProvider) ? initialProvider : .claude)
     }
 
+    private func stateLabel(_ state: AgentResource.State) -> String {
+        switch state {
+        case .available: return L10n.shared.resourceAvailable
+        case .shadowed: return L10n.shared.resourceShadowed
+        case .enabled: return L10n.shared.resourceEnabled
+        case .disabled: return L10n.shared.resourceDisabled
+        case .configured: return L10n.shared.resourceConfigured
+        case .unavailable: return L10n.shared.resourceUnavailable
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -53,7 +64,7 @@ struct AgentResourceInventoryView: View {
                                 HStack {
                                     Text(item.name).fontWeight(.medium)
                                     Spacer()
-                                    Text(L10n.shared.resourceState(item.state)).font(.caption)
+                                    Text(stateLabel(item.state)).font(.caption)
                                         .foregroundStyle(item.state == .unavailable ? Color.orange : Color.secondary)
                                 }
                                 if !item.description.isEmpty {

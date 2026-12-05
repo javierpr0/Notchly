@@ -1672,6 +1672,22 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         (terminals[paneId] as? ClickThroughTerminalView)?.agentQueueEndpoint()
     }
 
+    func promptBuffer(for paneId: UUID) -> (Data, Int, Int, UUID)? {
+        guard let view = terminals[paneId] as? ClickThroughTerminalView else { return nil }
+        let terminal = view.getTerminal()
+        guard !terminal.isCurrentBufferAlternate else { return nil }
+        return (terminal.getBufferAsData(), terminal.rows, terminal.getCursorLocation().y, view.agentInstanceId)
+    }
+
+    func jumpToPrompt(_ turn: TerminalPromptTurn, fingerprint: Int, paneId: UUID, instanceId: UUID) -> Bool {
+        guard let view = terminals[paneId] as? ClickThroughTerminalView, view.agentInstanceId == instanceId,
+              let (data, rows, cursor, _) = promptBuffer(for: paneId) else { return false }
+        let current = TerminalPromptNavigation.scan(data, visibleRows: rows, cursorY: cursor)
+        guard let row = TerminalPromptNavigation.target(turn, originalFingerprint: fingerprint, current: current, visibleRows: rows) else { return false }
+        view.scrollTo(row: row)
+        return true
+    }
+
     func sendQueuedPrompt(to paneId: UUID, instanceId: UUID, packet: String) -> Bool {
         guard let terminal = terminals[paneId] as? ClickThroughTerminalView else { return false }
         return terminal.sendAgentPrompt(packet: packet, instanceId: instanceId)

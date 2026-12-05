@@ -196,6 +196,8 @@ struct PaneControlsView: View {
     @Bindable var sessionStore: SessionStore
     @State private var isHovering = false
     @State private var showPreviousOutput = false
+    @State private var showPromptNavigation = false
+    private var promptNavigationOwner: String { "prompt-navigation-" + paneId.uuidString }
     private var previousOutputOwner: String { "previous-output-" + paneId.uuidString }
 
     var body: some View {
@@ -222,6 +224,15 @@ struct PaneControlsView: View {
                         }
                     }.padding(12).frame(width: 470, height: 300)
                 }
+            }
+            if sessionStore.activeSession?.paneOwners[paneId]?.provider != nil {
+                Button { showPromptNavigation = true } label: {
+                    Image(systemName: "list.bullet.indent").font(.system(size: 11))
+                        .foregroundStyle(DS.Color.textSecondary).frame(width: 20, height: 18)
+                }.buttonStyle(.plain)
+                    .help(L10n.shared.promptNavigation)
+                    .accessibilityLabel(L10n.shared.promptNavigation)
+                    .popover(isPresented: $showPromptNavigation) { PromptNavigationView(paneId: paneId) }
             }
             controlButton(icon: .splitLeft, help: L10n.shared.splitRight + " (←)") {
                 sessionStore.splitFocusedPane(direction: .horizontal, placeNewBefore: true)
@@ -257,7 +268,11 @@ struct PaneControlsView: View {
         .opacity(isHovering ? 1 : 0.5)
         .onChange(of: showPreviousOutput) { sessionStore.setDialogVisible(showPreviousOutput, owner: previousOutputOwner) }
         .onChange(of: sessionStore.previousOutput(for: paneId) == nil) { if sessionStore.previousOutput(for: paneId) == nil { showPreviousOutput = false } }
-        .onDisappear { sessionStore.setDialogVisible(false, owner: previousOutputOwner) }
+        .onChange(of: showPromptNavigation) { sessionStore.setDialogVisible(showPromptNavigation, owner: promptNavigationOwner) }
+        .onDisappear {
+            sessionStore.setDialogVisible(false, owner: previousOutputOwner)
+            sessionStore.setDialogVisible(false, owner: promptNavigationOwner)
+        }
         .onHover { hovering in
             withAnimation(DS.Motion.swift) { isHovering = hovering }
         }

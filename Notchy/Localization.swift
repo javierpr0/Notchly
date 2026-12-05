@@ -98,6 +98,9 @@ final class L10n {
     var agentDefault: String { isSpanish ? "Predeterminado" : "Provider default" }
     var agentInvalidPreferences: String { isSpanish ? "Modelo o esfuerzo no válido" : "Invalid model or effort" }
     var agentModelNewOnly: String { isSpanish ? "Solo sesiones nuevas. El CLI valida disponibilidad." : "New sessions only. The CLI validates availability." }
+    var promptNavigation: String { isSpanish ? "Ir a un prompt anterior" : "Go to a previous prompt" }
+    var promptNavigationEmpty: String { isSpanish ? "No se identificaron prompts en el scrollback reciente." : "No prompts found in recent scrollback." }
+    var promptNavigationStale: String { isSpanish ? "El prompt ya no está disponible o su posición cambió. Actualiza la lista." : "The prompt is no longer available or moved. Refresh the list." }
     var agentTaskProgress: String { isSpanish ? "Tareas internas del agente" : "Agent's internal tasks" }
     var agentTaskProgressHint: String { isSpanish ? "Solo lectura de la conversación exacta; independiente de la cola de prompts." : "Read-only exact conversation; separate from the prompt queue." }
     var agentTaskProgressEmpty: String { isSpanish ? "No hay tareas registradas." : "No recorded tasks." }

@@ -218,6 +218,16 @@ actor ExternalSessionIndex {
         return reference.isValid ? reference : nil
     }
 
+    func source(for reference: ExternalConversationReference) -> URL? {
+        guard self.reference(for: reference.id) == reference else { return nil }
+        let candidates = cache.filter { key, value in
+            key.provider == reference.id.provider && value.records.contains {
+                $0.id == reference.id && $0.directory == reference.directory
+            }
+        }.map(\.key.source)
+        return candidates.count == 1 ? candidates.first : nil
+    }
+
     func verify(_ reference: ExternalConversationReference, roots: ExternalSessionRoots) throws -> Bool {
         let previous = (cache, records, truncated, unavailable, parsedSources, currentRoots)
         defer {
@@ -369,8 +379,7 @@ nonisolated enum ExternalSessionFile {
 nonisolated enum ExternalSessionDatabase {
     enum Failure: Error { case open, schema, read }
 
-    static func read(_ url: URL, provider: AgentProvider, limit: Int) throws -> ([ExternalSessionMetadata], Bool) {
-        let limit = min(max(limit, 1), 10_000)
+    static func withReadOnly<T>(_ url: URL, body: (OpaquePointer) throws -> T) throws -> T {
         for suffix in ["-wal", "-shm", "-journal"] {
             var info = stat()
             if lstat(url.path + suffix, &info) == 0, info.st_mode & S_IFMT != S_IFREG { throw Failure.open }
@@ -390,6 +399,13 @@ nonisolated enum ExternalSessionDatabase {
                 return DispatchTime.now().uptimeNanoseconds >= context.assumingMemoryBound(to: UInt64.self).pointee ? 1 : 0
             }, pointer)
             defer { sqlite3_progress_handler(db, 0, nil, nil) }
+            return try body(db)
+        }
+    }
+
+    static func read(_ url: URL, provider: AgentProvider, limit: Int) throws -> ([ExternalSessionMetadata], Bool) {
+        let limit = min(max(limit, 1), 10_000)
+        return try withReadOnly(url) { db in
             let query = try sql(db, provider: provider, limit: limit + 1)
             var stmt: OpaquePointer?
             guard sqlite3_prepare_v2(db, query, -1, &stmt, nil) == SQLITE_OK, let stmt else { throw Failure.schema }

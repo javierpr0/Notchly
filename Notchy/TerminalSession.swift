@@ -615,6 +615,7 @@ nonisolated struct AgentAttentionEntry: Identifiable, Equatable, Sendable {
     let status: TerminalStatus
     let since: Date
     let lastEvent: String?
+    let conversation: ExternalConversationReference?
 
     var priority: Int {
         switch status {
@@ -644,7 +645,8 @@ nonisolated struct AgentAttentionEntry: Identifiable, Equatable, Sendable {
                     rows.append(Self(id: pane, sessionId: session.id, provider: provider,
                                      project: session.projectName, directory: directory,
                                      status: status, since: session.paneStatusChangedAt[pane] ?? session.createdAt,
-                                     lastEvent: session.paneLastEvent[pane]))
+                                     lastEvent: session.paneLastEvent[pane],
+                                     conversation: session.authorizedConversationPanes.contains(pane) ? session.conversationRefs[pane] : nil))
                 case .split(_, _, let first, let second, _):
                     visit(first)
                     visit(second)

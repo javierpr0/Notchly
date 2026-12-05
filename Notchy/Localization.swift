@@ -98,6 +98,10 @@ final class L10n {
     var agentDefault: String { isSpanish ? "Predeterminado" : "Provider default" }
     var agentInvalidPreferences: String { isSpanish ? "Modelo o esfuerzo no válido" : "Invalid model or effort" }
     var agentModelNewOnly: String { isSpanish ? "Solo sesiones nuevas. El CLI valida disponibilidad." : "New sessions only. The CLI validates availability." }
+    var agentTaskProgress: String { isSpanish ? "Tareas internas del agente" : "Agent's internal tasks" }
+    var agentTaskProgressHint: String { isSpanish ? "Solo lectura de la conversación exacta; independiente de la cola de prompts." : "Read-only exact conversation; separate from the prompt queue." }
+    var agentTaskProgressEmpty: String { isSpanish ? "No hay tareas registradas." : "No recorded tasks." }
+    var agentTaskProgressUnavailable: String { isSpanish ? "No se pudo verificar la fuente exacta de tareas." : "The exact task source could not be verified." }
     var attentionCenter: String { isSpanish ? "Centro de atención" : "Agent attention" }
     var attentionCenterHint: String { isSpanish ? "Agentes por prioridad. Selecciona uno para abrir su terminal." : "Agents by priority. Select one to open its terminal." }
     var attentionEmpty: String { isSpanish ? "No hay agentes activos identificados." : "No identified active agents." }

@@ -292,7 +292,7 @@ nonisolated struct ExternalConversationID: Codable, Hashable, Sendable {
     }
 }
 
-nonisolated struct ExternalConversationReference: Codable, Equatable, Sendable {
+nonisolated struct ExternalConversationReference: Codable, Hashable, Sendable {
     let id: ExternalConversationID
     let directory: String
     let storageRoot: String

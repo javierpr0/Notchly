@@ -114,3 +114,22 @@ final class AutocompleteRankerTests: XCTestCase {
         XCTAssertEqual(first.count, 2)
     }
 }
+
+@MainActor
+final class AutocompleteEditingTests: XCTestCase {
+    func testOnlyForegroundShellAtEndOfPrompt() {
+        XCTAssertEqual(AutocompleteEditingPolicy.input(beforeCursor: "user@mac % echo > file", afterCursor: "", shellIsForeground: true, alternateBuffer: false), "echo > file")
+        XCTAssertNil(AutocompleteEditingPolicy.input(beforeCursor: "$ echo", afterCursor: "later", shellIsForeground: true, alternateBuffer: false))
+        XCTAssertNil(AutocompleteEditingPolicy.input(beforeCursor: "$ echo", afterCursor: "", shellIsForeground: false, alternateBuffer: false))
+        XCTAssertNil(AutocompleteEditingPolicy.input(beforeCursor: "$ echo", afterCursor: "", shellIsForeground: true, alternateBuffer: true))
+    }
+
+    func testAcceptanceIsAnEditNotExecution() {
+        XCTAssertEqual(AutocompleteEditingPolicy.insertion(command: "git status --short", input: "git", byWord: true), " status")
+        XCTAssertEqual(AutocompleteEditingPolicy.insertion(command: "git status --short", input: "git", byWord: false), " status --short")
+        XCTAssertEqual(AutocompleteEditingPolicy.insertion(command: "git status", input: "gts", byWord: false), "\u{7f}\u{7f}\u{7f}git status")
+        XCTAssertNil(AutocompleteEditingPolicy.insertion(command: "echo a\necho b", input: "echo", byWord: false))
+        XCTAssertNil(AutocompleteEditingPolicy.insertion(command: "echo\tfoo", input: "echo", byWord: false))
+        XCTAssertNil(AutocompleteEditingPolicy.insertion(command: "git status", input: "gts", byWord: true))
+    }
+}

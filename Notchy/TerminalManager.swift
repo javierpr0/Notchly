@@ -143,9 +143,12 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     private var commandStoreDirectory: String?
     private var ghostView: GhostTextView?
     private var currentGhostSuggestion: String?
+    private var suggestions: [String] = []
+    private var suggestionIndex = 0
+    private var suggestionList: SuggestionListView?
+    private var suggestionListOpen = false
     private var ghostPrivacyEpoch: UUID?
     private var privacyObserver: NSObjectProtocol?
-    private static let promptCharacters: Set<Character> = ["$", "%", ">"]
 
     private var mouseUpMonitor: Any?
     private(set) lazy var searchController = TerminalSearchController()
@@ -308,6 +311,22 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
             // Ghost text: Tab accepts full suggestion, Right arrow accepts it too
             if self.currentGhostSuggestion != nil {
                 let mods = event.modifierFlags.intersection([.shift, .option, .control, .command])
+
+                if event.keyCode == 125 || event.keyCode == 126, mods.isEmpty || mods == .option {
+                    if self.suggestionListOpen || mods == .option {
+                        self.suggestionListOpen = true
+                        self.moveSuggestion(event.keyCode == 125 ? 1 : -1)
+                        return nil
+                    }
+                }
+                if event.keyCode == 124 && mods == .option {
+                    self.acceptGhostSuggestion(byWord: true)
+                    return nil
+                }
+                if self.suggestionListOpen && event.keyCode == 36 && mods.isEmpty {
+                    self.acceptGhostSuggestion()
+                    return nil
+                }
 
                 // Tab → accept full ghost suggestion
                 if event.keyCode == 48 && mods.isEmpty {
@@ -584,18 +603,27 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
             return
         }
 
+        currentGhostSuggestion = nil
+        ghostView?.ghostText = ""
+        suggestionList?.commands = []
         let epoch = PrivacyPreferences.shared.snapshot.commandEpoch
+        let directory = currentWorkingDir
         Task { [weak self] in
-            let best = await AutocompleteEngine.shared.suggestions(for: input, in: dir).first
+            let ranked = await AutocompleteEngine.shared.suggestions(for: input, in: dir)
+                .map(\.command).filter { AutocompleteEditingPolicy.valid($0) }
             guard let self, PrivacyPreferences.shared.snapshot.commandEpoch == epoch,
-                  !self.directoryUpdates.hasPending, self.lastPromptInput == input, self.currentWorkingDir == dir,
+                  !self.directoryUpdates.hasPending, self.lastPromptInput == input, self.currentWorkingDir == directory,
+                  self.window?.firstResponder === self, self.extractPromptInput() == input,
                   let paneId = self.sessionId, TerminalManager.shared.terminals[paneId] === self else { return }
-            guard let best else {
+            guard let best = ranked.first else {
                 self.clearGhostText()
                 self.lastPromptInput = input
                 return
             }
-            self.showGhostText(full: best.command, typed: input)
+            self.suggestions = ranked
+            self.suggestionIndex = 0
+            self.showGhostText(full: best, typed: input)
+            self.renderSuggestionList()
         }
     }
 
@@ -605,7 +633,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
 
         // Show only the remaining part of the command after what's typed
         let remaining: String
-        if command.lowercased().hasPrefix(input.lowercased()) {
+        if command.hasPrefix(input) {
             remaining = String(command.dropFirst(input.count))
         } else {
             // Fuzzy match — show full command
@@ -663,71 +691,69 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         return CGSize(width: max(1, snappedWidth), height: max(1, height))
     }
 
+    private func moveSuggestion(_ delta: Int) {
+        guard !suggestions.isEmpty, let input = extractPromptInput(), input == lastPromptInput else {
+            clearGhostText()
+            return
+        }
+        suggestionIndex = (suggestionIndex + delta + suggestions.count) % suggestions.count
+        showGhostText(full: suggestions[suggestionIndex], typed: input)
+        renderSuggestionList()
+    }
+
+    private func renderSuggestionList() {
+        if suggestionList == nil {
+            let view = SuggestionListView(frame: .zero)
+            addSubview(view)
+            suggestionList = view
+        }
+        guard let list = suggestionList else { return }
+        list.commands = suggestionListOpen ? suggestions : []
+        list.selected = suggestionIndex
+        list.font = font
+        let height = CGFloat(list.commands.count) * list.rowHeight
+        guard height > 0, let ghostView else { return }
+        let width = min(bounds.width, 420)
+        let x = max(0, min(ghostView.frame.minX, bounds.width - width))
+        let y = ghostView.frame.minY >= height ? ghostView.frame.minY - height : min(bounds.height - height, ghostView.frame.maxY)
+        list.frame = NSRect(x: x, y: max(0, y), width: width, height: height)
+    }
+
     private func clearGhostText() {
         currentGhostSuggestion = nil
         ghostPrivacyEpoch = nil
         lastPromptInput = ""
         ghostView?.ghostText = ""
+        suggestions = []
+        suggestionIndex = 0
+        suggestionListOpen = false
+        suggestionList?.commands = []
     }
 
-    private func acceptGhostSuggestion() {
+    private func acceptGhostSuggestion(byWord: Bool = false) {
         guard ghostPrivacyEpoch == PrivacyPreferences.shared.snapshot.commandEpoch,
-              let command = currentGhostSuggestion,
-              let input = lastPromptInput.nilIfEmpty else {
+              let command = currentGhostSuggestion, let input = extractPromptInput(),
+              input == lastPromptInput,
+              let edit = AutocompleteEditingPolicy.insertion(command: command, input: input, byWord: byWord) else {
             clearGhostText()
             return
         }
-
         clearGhostText()
-
-        // Send only the remaining characters
-        if command.lowercased().hasPrefix(input.lowercased()) {
-            let remaining = String(command.dropFirst(input.count))
-            send(txt: remaining)
-        } else {
-            // Fuzzy match: delete input first, then type full command
-            let backspaces = String(repeating: "\u{7f}", count: input.count)
-            send(txt: backspaces + command)
-        }
-
-        if let dir = commandStoreDirectory {
-            CommandStore.shared.recordCommand(command, in: dir)
-        }
+        // Insert only; record on the user's subsequent Enter, not on completion.
+        send(txt: edit)
     }
 
-    /// Extracts the text the user is typing at the current shell prompt.
-    /// Returns nil if not at a shell prompt.
     private func extractPromptInput() -> String? {
         let terminal = getTerminal()
         let cursor = terminal.getCursorLocation()
-
-        // Read the cursor row
-        let line = readRow(cursor.y, in: terminal)
-        let trimmedLine = line.trimmingCharacters(in: .whitespaces)
-        guard !trimmedLine.isEmpty else { return nil }
-
-        // Don't autocomplete inside Claude (look for Claude's prompt character)
-        if trimmedLine.contains("❯") { return nil }
-
-        // Find the last prompt character in the line before cursor position
-        var promptEnd: Int? = nil
-        for i in stride(from: min(cursor.x, terminal.cols - 1), through: 0, by: -1) {
-            let ch = terminal.getCharacter(col: i, row: cursor.y) ?? " "
-            if Self.promptCharacters.contains(ch) {
-                promptEnd = i
-                break
-            }
-        }
-
-        guard let pe = promptEnd else { return nil }
-
-        // Extract text after prompt character + space
-        let inputStart = pe + 2 // prompt char + space
-        guard inputStart < cursor.x else { return nil }
-
-        let input = readRow(cursor.y, in: terminal, from: inputStart, to: cursor.x)
-        let trimmed = input.trimmingCharacters(in: .whitespaces)
-        return trimmed.isEmpty ? nil : trimmed
+        guard process.running, !canScroll || scrollPosition >= 1,
+              cursor.x > 0, cursor.x <= terminal.cols else { return nil }
+        return AutocompleteEditingPolicy.input(
+            beforeCursor: readRow(cursor.y, in: terminal, to: cursor.x),
+            afterCursor: readRow(cursor.y, in: terminal, from: cursor.x),
+            shellIsForeground: AgentProcessProbe.foregroundShell(pid: process.shellPid, descriptor: process.childfd),
+            alternateBuffer: terminal.isCurrentBufferAlternate
+        )
     }
 
     private func recordCurrentCommand() {
@@ -1167,10 +1193,6 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         clearGhostText()
         send(txt: packet)
     }
-}
-
-private extension String {
-    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {

@@ -43,3 +43,32 @@ class GhostTextView: NSView {
         (ghostText as NSString).draw(at: drawPoint, withAttributes: attrs)
     }
 }
+
+final class SuggestionListView: NSView {
+    var commands: [String] = [] { didSet { needsDisplay = true; isHidden = commands.isEmpty } }
+    var selected = 0 { didSet { needsDisplay = true } }
+    var font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+    let rowHeight: CGFloat = 20
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard !commands.isEmpty else { return }
+        NSColor.windowBackgroundColor.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5).fill()
+        for (index, command) in commands.enumerated() {
+            let row = NSRect(x: 4, y: bounds.height - CGFloat(index + 1) * rowHeight,
+                             width: bounds.width - 8, height: rowHeight)
+            if index == selected {
+                NSColor.selectedControlColor.setFill()
+                NSBezierPath(roundedRect: row, xRadius: 3, yRadius: 3).fill()
+            }
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byTruncatingTail
+            (command as NSString).draw(in: row.insetBy(dx: 5, dy: 2), withAttributes: [
+                .font: font, .foregroundColor: index == selected ? NSColor.selectedControlTextColor : NSColor.labelColor,
+                .paragraphStyle: paragraph
+            ])
+        }
+    }
+}

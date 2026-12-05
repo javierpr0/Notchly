@@ -103,3 +103,39 @@ nonisolated final class AutocompleteRanker {
         return queryIdx == query.endIndex
     }
 }
+
+nonisolated enum AutocompleteEditingPolicy {
+    static func input(beforeCursor: String, afterCursor: String, shellIsForeground: Bool, alternateBuffer: Bool) -> String? {
+        guard shellIsForeground, !alternateBuffer, afterCursor.trimmingCharacters(in: .whitespaces).isEmpty,
+              beforeCursor.utf8.count <= CommandRetention.maxCommandBytes else { return nil }
+        // The first prompt delimiter belongs to the shell, not redirections in the command.
+        let markers: Set<Character> = ["$", "%", ">", "#", "❯", "➜", "λ"]
+        for i in beforeCursor.indices where markers.contains(beforeCursor[i]) {
+            let next = beforeCursor.index(after: i)
+            guard next < beforeCursor.endIndex, beforeCursor[next] == " " else { continue }
+            let input = String(beforeCursor[beforeCursor.index(after: next)...])
+            return valid(input) ? input : nil
+        }
+        return nil
+    }
+
+    static func valid(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.count <= CommandRetention.maxCommandBytes &&
+        !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) &&
+        ShellSafety.sanitizePastedText(value) == value
+    }
+
+    static func insertion(command: String, input: String, byWord: Bool) -> String? {
+        guard valid(command), valid(input), command != input else { return nil }
+        if command.hasPrefix(input) {
+            let suffix = String(command.dropFirst(input.count))
+            if !byWord { return suffix }
+            let whitespace = suffix.prefix(while: \.isWhitespace)
+            let remaining = suffix.dropFirst(whitespace.count)
+            return String(whitespace) + String(remaining.prefix(while: { !$0.isWhitespace }))
+        }
+        // Fuzzy replacement is explicit and restricted to a predictable ASCII edit.
+        guard !byWord, input.utf8.allSatisfy({ (32...126).contains($0) }) else { return nil }
+        return String(repeating: "\u{7f}", count: input.count) + command
+    }
+}

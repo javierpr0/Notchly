@@ -177,8 +177,17 @@ struct PanelContentView: View {
                 // paint over the side control clusters.
                 ViewThatFits(in: .horizontal) {
                     SessionTabBar(sessionStore: sessionStore)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        SessionTabBar(sessionStore: sessionStore)
+                    ScrollViewReader { proxy in
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            SessionTabBar(sessionStore: sessionStore)
+                        }
+                        .task(id: sessionStore.activeSessionId) {
+                            guard let selected = sessionStore.activeSessionId else { return }
+                            // The new tab may be inserted on the same render.
+                            await Task.yield()
+                            guard !Task.isCancelled, sessionStore.activeSessionId == selected else { return }
+                            proxy.scrollTo(selected, anchor: .center)
+                        }
                     }
                 }
                 .allowsHitTesting(true)

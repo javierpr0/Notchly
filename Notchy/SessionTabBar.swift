@@ -64,6 +64,7 @@ struct SessionTabBar: View {
                     onMoveLeft: { sessionStore.moveSessionLeft(session.id) },
                     onMoveRight: { sessionStore.moveSessionRight(session.id) }
                 )
+                .id(session.id)
                 .background(
                     GeometryReader { geo in
                         Color.clear.preference(

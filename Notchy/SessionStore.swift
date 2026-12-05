@@ -10,13 +10,13 @@ private let logger = Logger(subsystem: "com.notchly", category: "SessionStore")
 /// back to a specific session (registered in AppDelegate, set in SessionStore).
 enum AppNotification {
     static let sessionCategory = "NOTCHY_SESSION"
-    /// Category for "needs input" notifications — carries a Continue action that
-    /// sends Enter to the waiting pane without bringing the app forward.
-    static let sessionWaitingCategory = "NOTCHY_SESSION_WAITING"
     static let sessionIdKey = "sessionId"
+    static let paneIdKey = "paneId"
+    static let instanceIdKey = "instanceId"
 }
 
 extension Notification.Name {
+    static let NotchyShowPanel = Notification.Name("NotchyShowPanel")
     static let NotchyHidePanel = Notification.Name("NotchyHidePanel")
     static let NotchyExpandPanel = Notification.Name("NotchyExpandPanel")
     static let NotchyNotchStatusChanged = Notification.Name("NotchyNotchStatusChanged")
@@ -178,28 +178,44 @@ class SessionStore {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
-    private func sendNotification(title: String, body: String, sessionId: UUID?, canContinue: Bool = false) {
+    private func sendNotification(title: String, body: String, sessionId: UUID, paneId: UUID) {
         guard !isWindowFocused else { return }
-        if let sessionId, sessions.first(where: { $0.id == sessionId })?.notificationsMuted == true { return }
+        guard sessions.first(where: { $0.id == sessionId })?.notificationsMuted == false,
+              let instanceId = TerminalManager.shared.terminalInstance(for: paneId) else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        if let sessionId {
-            content.categoryIdentifier = canContinue ? AppNotification.sessionWaitingCategory : AppNotification.sessionCategory
-            content.userInfo = [AppNotification.sessionIdKey: sessionId.uuidString]
-        }
-        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        content.categoryIdentifier = AppNotification.sessionCategory
+        content.userInfo = [
+            AppNotification.sessionIdKey: sessionId.uuidString,
+            AppNotification.paneIdKey: paneId.uuidString,
+            AppNotification.instanceIdKey: instanceId.uuidString
+        ]
+        let request = UNNotificationRequest(identifier: paneId.uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
     }
 
-    /// Sends Enter to the pane currently waiting for input — accepts the
-    /// highlighted choice in Claude's permission prompt. Invoked from the
-    /// notification's Continue action.
-    func approveWaitingPane(_ sessionId: UUID) {
+    func clearPaneNotification(_ paneId: UUID) {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [paneId.uuidString])
+        center.removeDeliveredNotifications(withIdentifiers: [paneId.uuidString])
+    }
+
+    func reviewNotification(sessionId: UUID, paneId: UUID, instanceId: UUID) -> Bool {
         guard let session = sessions.first(where: { $0.id == sessionId }),
-              let paneId = session.paneStatuses.first(where: { $0.value == .waitingForInput })?.key
-        else { return }
-        TerminalManager.shared.sendCommand(to: paneId, command: "")
+              session.reviewablePane(paneId, notifiedInstance: instanceId,
+                                     liveInstance: TerminalManager.shared.terminalInstance(for: paneId)) else { return false }
+        selectSession(sessionId)
+        focusPane(paneId)
+        return true
+    }
+
+    func reviewWaitingPane(_ sessionId: UUID) {
+        guard let session = sessions.first(where: { $0.id == sessionId }),
+              let paneId = session.waitingPaneForReview,
+              let instanceId = TerminalManager.shared.terminalInstance(for: paneId),
+              reviewNotification(sessionId: sessionId, paneId: paneId, instanceId: instanceId) else { return }
+        NotificationCenter.default.post(name: .NotchyShowPanel, object: nil)
     }
 
     // MARK: - Agent task queue and notch actions
@@ -445,6 +461,7 @@ class SessionStore {
 
             // Clear taskCompleted status on all panes when user opens the tab
             for paneId in sessions[index].paneStatuses.keys {
+                clearPaneNotification(paneId)
                 if sessions[index].paneStatuses[paneId] == .taskCompleted {
                     sessions[index].paneStatuses[paneId] = .idle
                 }
@@ -633,9 +650,7 @@ class SessionStore {
         let oldPaneStatus = sessions[index].paneStatuses[paneId] ?? .idle
         guard oldPaneStatus != status else { return }
 
-        // Once taskCompleted is set, only .working (new task) can overwrite it.
-        // Cleared manually when the user selects the tab (selectSession).
-        if oldPaneStatus == .taskCompleted && status != .working { return }
+        if oldPaneStatus == .taskCompleted && status == .idle { return }
 
         let previousAggregate = sessions[index].terminalStatus
         sessions[index].paneStatuses[paneId] = status
@@ -648,33 +663,28 @@ class SessionStore {
             sessions[index].paneWorkingStartedAt[paneId] = Date()
         }
 
-        // Aggregate status change triggers sounds/UI/notifications
+        clearPaneNotification(paneId)
+        let sessionName = sessions[index].projectName
+        if status == .waitingForInput {
+            playSound(named: "waitingForInput")
+            sendNotification(title: L10n.shared.actionRequired, body: L10n.shared.needsInput(sessionName), sessionId: sessionId, paneId: paneId)
+            if isPinned && !isTerminalExpanded && sessionId == activeSessionId {
+                isTerminalExpanded = true
+                NotificationCenter.default.post(name: .NotchyExpandPanel, object: nil)
+            }
+        } else if status == .taskCompleted {
+            let info = paneCompletionInfo[paneId]
+            let hadError = info?.hadError ?? false
+            let title = hadError ? L10n.shared.taskFailed : L10n.shared.taskCompleted
+            let body = (info?.summary).map { "\(sessionName): \($0)" }
+                ?? L10n.shared.sessionFinished(sessionName)
+            playSound(named: "taskCompleted")
+            sendNotification(title: title, body: body, sessionId: sessionId, paneId: paneId)
+            sessions[index].lastCompletedSummary = info?.summary
+            paneCompletionInfo.removeValue(forKey: paneId)
+            persistSessions()
+        }
         if newAggregate != previousAggregate {
-            let sessionName = sessions[index].projectName
-            if newAggregate == .waitingForInput && previousAggregate != .waitingForInput {
-                playSound(named: "waitingForInput")
-                sendNotification(title: L10n.shared.actionRequired, body: L10n.shared.needsInput(sessionName), sessionId: sessionId, canContinue: true)
-                if isPinned && !isTerminalExpanded && sessionId == activeSessionId {
-                    isTerminalExpanded = true
-                    NotificationCenter.default.post(name: .NotchyExpandPanel, object: nil)
-                }
-            }
-            else if newAggregate == .taskCompleted && previousAggregate != .taskCompleted {
-                let info = paneCompletionInfo[paneId]
-                let hadError = info?.hadError ?? false
-                let title = hadError ? L10n.shared.taskFailed : L10n.shared.taskCompleted
-                let body: String
-                if let summary = info?.summary {
-                    body = "\(sessionName): \(summary)"
-                } else {
-                    body = L10n.shared.sessionFinished(sessionName)
-                }
-                playSound(named: "taskCompleted")
-                sendNotification(title: title, body: body, sessionId: sessionId)
-                sessions[index].lastCompletedSummary = info?.summary
-                paneCompletionInfo.removeValue(forKey: paneId)
-                persistSessions()
-            }
             NotificationCenter.default.post(name: .NotchyNotchStatusChanged, object: nil)
         }
 

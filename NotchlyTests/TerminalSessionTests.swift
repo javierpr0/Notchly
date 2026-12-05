@@ -7,6 +7,33 @@ final class TerminalSessionTests: XCTestCase {
         TerminalSession(projectName: "demo", projectPath: "/proj")
     }
 
+    func testNotificationReviewRequiresExactLivePaneInstance() {
+        var s = session()
+        let instance = UUID()
+        let pane = s.focusedPaneId
+        XCTAssertTrue(s.reviewablePane(pane, notifiedInstance: instance, liveInstance: instance))
+        XCTAssertFalse(s.reviewablePane(pane, notifiedInstance: instance, liveInstance: UUID()))
+        XCTAssertFalse(s.reviewablePane(pane, notifiedInstance: instance, liveInstance: nil))
+        XCTAssertFalse(s.reviewablePane(UUID(), notifiedInstance: instance, liveInstance: instance))
+        s.isSleeping = true
+        XCTAssertFalse(s.reviewablePane(pane, notifiedInstance: instance, liveInstance: instance))
+    }
+
+    func testReviewWaitingPaneUsesFocusThenLayoutOrder() {
+        var s = session()
+        let first = s.focusedPaneId
+        let (root, second) = s.splitRoot.splitting(first, direction: .horizontal)
+        s.splitRoot = root
+        s.paneStatuses[first] = .waitingForInput
+        s.paneStatuses[second] = .waitingForInput
+        s.focusedPaneId = second
+        XCTAssertEqual(s.waitingPaneForReview, second)
+        s.paneStatuses[second] = .working
+        XCTAssertEqual(s.waitingPaneForReview, first)
+        s.paneStatuses[first] = .idle
+        XCTAssertNil(s.waitingPaneForReview)
+    }
+
     // MARK: - Construction
 
     func testNewSessionStartsAsASingleFocusedPane() {

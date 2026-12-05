@@ -64,6 +64,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         TerminalManager.shared.prepareWarmTerminal()
 
         NotificationCenter.default.addObserver(
+            self, selector: #selector(showReviewPanel), name: .NotchyShowPanel, object: nil
+        )
+
+        NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleCheckForUpdates),
             name: .NotchyCheckForUpdates,
@@ -516,6 +520,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         showPanelBelowStatusItem()
     }
 
+    @objc private func showReviewPanel() {
+        NSApp.activate(ignoringOtherApps: true)
+        showPanelBelowStatusItem()
+    }
+
     private func showPanelBelowStatusItem() {
         if let button = statusItem.button,
            let window = button.window {
@@ -543,20 +552,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             intentIdentifiers: [],
             options: []
         )
-        // "Needs input" notifications also offer Continue, which approves the
-        // prompt in place (no .foreground → app stays in background).
-        let continueAction = UNNotificationAction(
-            identifier: "CONTINUE",
-            title: L10n.shared.continueAction,
-            options: []
-        )
-        let waitingCategory = UNNotificationCategory(
-            identifier: AppNotification.sessionWaitingCategory,
-            actions: [continueAction, view],
-            intentIdentifiers: [],
-            options: []
-        )
-        center.setNotificationCategories([category, waitingCategory])
+        center.setNotificationCategories([category])
     }
 
     /// Tapping the notification (or its "View" action) brings Notchly forward
@@ -564,34 +560,25 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
+        guard response.actionIdentifier == "VIEW" || response.actionIdentifier == UNNotificationDefaultActionIdentifier else {
+            completionHandler()
+            return
+        }
         let userInfo = response.notification.request.content.userInfo
         guard let idString = userInfo[AppNotification.sessionIdKey] as? String,
-              let id = UUID(uuidString: idString) else {
+              let id = UUID(uuidString: idString),
+              let paneString = userInfo[AppNotification.paneIdKey] as? String,
+              let paneId = UUID(uuidString: paneString),
+              let instanceString = userInfo[AppNotification.instanceIdKey] as? String,
+              let instanceId = UUID(uuidString: instanceString) else {
             completionHandler()
             return
         }
-        // Acting on one notification clears every delivered notification for the
-        // same session — otherwise repeated waiting/completed events stack up as
-        // stale duplicates that are never cleaned (each used a fresh UUID id).
-        center.getDeliveredNotifications { notifications in
-            let staleIds = notifications
-                .filter { ($0.request.content.userInfo[AppNotification.sessionIdKey] as? String) == idString }
-                .map { $0.request.identifier }
-            if !staleIds.isEmpty {
-                center.removeDeliveredNotifications(withIdentifiers: staleIds)
-            }
-        }
-        if response.actionIdentifier == "CONTINUE" {
-            DispatchQueue.main.async { [weak self] in
-                self?.sessionStore.approveWaitingPane(id)
-            }
-            completionHandler()
-            return
-        }
+        center.removeDeliveredNotifications(withIdentifiers: [response.notification.request.identifier])
         DispatchQueue.main.async { [weak self] in
+            guard let self, self.sessionStore.reviewNotification(sessionId: id, paneId: paneId, instanceId: instanceId) else { return }
             NSApp.activate(ignoringOtherApps: true)
-            self?.sessionStore.selectSession(id)
-            self?.showPanelBelowStatusItem()
+            self.showPanelBelowStatusItem()
         }
         completionHandler()
     }

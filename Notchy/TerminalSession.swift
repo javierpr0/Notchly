@@ -272,6 +272,15 @@ nonisolated struct TerminalSession: Identifiable, Sendable {
     var worktreeRepoRoot: String?
     var isWorktree: Bool { worktreeBranch != nil && worktreeRepoRoot != nil }
 
+    func reviewablePane(_ paneId: UUID, notifiedInstance: UUID, liveInstance: UUID?) -> Bool {
+        !isSleeping && splitRoot.containsPane(paneId) && notifiedInstance == liveInstance
+    }
+
+    var waitingPaneForReview: UUID? {
+        if paneStatuses[focusedPaneId] == .waitingForInput { return focusedPaneId }
+        return splitRoot.allPaneIds.first { paneStatuses[$0] == .waitingForInput }
+    }
+
     var checkpointDirectory: String? { projectPath }
 
     var worktreeHandle: WorktreeHandle? {

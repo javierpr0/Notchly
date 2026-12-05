@@ -1568,6 +1568,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         // so the tab/notch don't keep showing a frozen spinner. The status write
         // no-ops for sleeping sessions (guarded in updateTerminalStatus).
         guard let paneId = view.sessionId, terminals[paneId] === view else { return }
+        SessionStore.shared.clearPaneNotification(paneId)
         SessionStore.shared.agentDidStop(paneId, instanceId: view.agentInstanceId)
         terminals.removeValue(forKey: paneId)
         if view.isInitializing {
@@ -1628,6 +1629,12 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         terminal.window?.makeFirstResponder(terminal)
     }
 
+    func terminalInstance(for paneId: UUID) -> UUID? {
+        guard let terminal = terminals[paneId] as? ClickThroughTerminalView,
+              terminal.process.running else { return nil }
+        return terminal.agentInstanceId
+    }
+
     func managedAgentInstance(for paneId: UUID) -> UUID? {
         guard let terminal = terminals[paneId] as? ClickThroughTerminalView,
               terminal.managedAgentRequest != nil else { return nil }
@@ -1661,6 +1668,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
     }
 
     func destroyTerminal(for paneId: UUID, forgetAgent: Bool = false) {
+        SessionStore.shared.clearPaneNotification(paneId)
         if forgetAgent { managedAgentOverrides.removeValue(forKey: paneId) }
         if let terminal = terminals.removeValue(forKey: paneId) as? ClickThroughTerminalView {
             SessionStore.shared.agentDidStop(paneId, instanceId: terminal.agentInstanceId)

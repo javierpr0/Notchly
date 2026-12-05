@@ -193,7 +193,6 @@ struct SessionTab: View {
     @State private var latestCheckpoint: Checkpoint?
     @State private var showRestoreConfirmation = false
     @State private var showSleepOthersConfirmation = false
-    @State private var showCloseConfirmation = false
     @State private var showWorktreeCloseConfirmation = false
     @FocusState private var renameFieldFocused: Bool
 
@@ -206,20 +205,16 @@ struct SessionTab: View {
     /// Any tab-local overlay that must keep the panel open on resign-key.
     private var anyDialogVisible: Bool {
         isRenaming || showRestoreConfirmation || showSleepOthersConfirmation
-            || showCloseConfirmation || showWorktreeCloseConfirmation
+            || showWorktreeCloseConfirmation
     }
 
     private func reportTabDialogs() {
         SessionStore.shared.setDialogVisible(anyDialogVisible, owner: dialogOwnerId)
     }
 
-    /// Closing destroys the terminal and loses running work. Only nag when the
-    /// tab is actually busy; idle tabs close immediately to avoid friction.
     private func requestClose() {
         if isWorktree {
             showWorktreeCloseConfirmation = true
-        } else if terminalStatus == .working || terminalStatus == .waitingForInput {
-            showCloseConfirmation = true
         } else {
             onClose()
         }
@@ -489,12 +484,6 @@ struct SessionTab: View {
             let n = SessionStore.shared.sessions.filter { !$0.isSleeping && $0.id != session.id }.count
             Text(L10n.shared.sleepOthersConfirmMessage(n))
         }
-        .alert(L10n.shared.closeTabConfirm, isPresented: $showCloseConfirmation) {
-            Button(L10n.shared.close, role: .destructive) { onClose() }
-            Button(L10n.shared.cancel, role: .cancel) {}
-        } message: {
-            Text(L10n.shared.closeTabConfirmMessage)
-        }
         .alert(L10n.shared.closeWorktreeTitle, isPresented: $showWorktreeCloseConfirmation) {
             Button(L10n.shared.discardWorktree, role: .destructive) { onDiscardWorktree?() }
             Button(L10n.shared.keepWorktree) { onClose() }
@@ -509,9 +498,6 @@ struct SessionTab: View {
             reportTabDialogs()
         }
         .onChange(of: showSleepOthersConfirmation) {
-            reportTabDialogs()
-        }
-        .onChange(of: showCloseConfirmation) {
             reportTabDialogs()
         }
         .onChange(of: showWorktreeCloseConfirmation) {

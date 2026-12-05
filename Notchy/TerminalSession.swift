@@ -272,6 +272,11 @@ nonisolated struct TerminalSession: Identifiable, Sendable {
     var worktreeRepoRoot: String?
     var isWorktree: Bool { worktreeBranch != nil && worktreeRepoRoot != nil }
 
+    mutating func clearPaneActivity(_ paneId: UUID) {
+        paneStatuses.removeValue(forKey: paneId)
+        paneWorkingStartedAt.removeValue(forKey: paneId)
+    }
+
     func reviewablePane(_ paneId: UUID, notifiedInstance: UUID, liveInstance: UUID?) -> Bool {
         !isSleeping && splitRoot.containsPane(paneId) && notifiedInstance == liveInstance
     }

@@ -219,10 +219,69 @@ nonisolated struct ResolvedAgentLaunch {
     }
 }
 
+nonisolated struct TerminalProcessIdentity: Equatable, Sendable {
+    let pid: pid_t
+    let executable: String
+
+    var label: String { (executable as NSString).lastPathComponent }
+}
+
+nonisolated enum TerminalProcessActivity: Equatable, Sendable {
+    case stopped
+    case idleShell
+    case running([TerminalProcessIdentity])
+    case unknown
+
+    var requiresConfirmation: Bool {
+        switch self {
+        case .running, .unknown: return true
+        case .stopped, .idleShell: return false
+        }
+    }
+}
+
+nonisolated struct TerminalStopTarget: Equatable, Sendable {
+    let paneId: UUID
+    let instanceId: UUID?
+    let activity: TerminalProcessActivity
+
+    static func permitsStop(confirmed: [Self], current: [Self], userApproved: Bool) -> Bool {
+        guard confirmed == current, !current.contains(where: { $0.activity == .unknown }) else { return false }
+        return userApproved || !current.contains(where: { $0.activity.requiresConfirmation })
+    }
+}
+
 nonisolated enum AgentProcessProbe {
     static func isShell(_ path: String) -> Bool {
         ["sh", "zsh", "bash", "fish", "dash", "ksh", "csh", "tcsh", "pwsh"]
             .contains((path as NSString).lastPathComponent)
+    }
+
+    private static func identity(_ pid: pid_t) -> TerminalProcessIdentity? {
+        guard pid > 0 else { return nil }
+        var buffer = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return TerminalProcessIdentity(pid: pid, executable: String(cString: buffer))
+    }
+
+    static func activity(pid: pid_t, descriptor: Int32, running: Bool) -> TerminalProcessActivity {
+        guard running else { return .stopped }
+        guard pid > 0, descriptor >= 0 else { return .unknown }
+        let foreground = tcgetpgrp(descriptor)
+        guard let process = identity(foreground) else { return .unknown }
+        guard foreground == pid, isShell(process.executable) else {
+            return .running([process])
+        }
+
+        // An idle-looking shell can still own background jobs. Bound the
+        // kernel query rather than enumerating every process on the Mac.
+        var children = [pid_t](repeating: 0, count: 128)
+        errno = 0
+        let count = proc_listchildpids(pid, &children, Int32(children.count * MemoryLayout<pid_t>.stride))
+        guard count >= 0, count < children.count, errno == 0 else { return .unknown }
+        let identities = children.prefix(Int(count)).compactMap(identity)
+        guard identities.count == Int(count), tcgetpgrp(descriptor) == foreground else { return .unknown }
+        return identities.isEmpty ? .idleShell : .running(identities.sorted { $0.pid < $1.pid })
     }
 
     static func foregroundShell(pid: pid_t, descriptor: Int32) -> Bool {

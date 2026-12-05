@@ -1578,11 +1578,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         }
         Task { @MainActor in
             guard self.terminals[paneId] == nil else { return }
-            let store = SessionStore.shared
-            store.updateTerminalStatus(paneId, status: .idle)
-            // The pane is gone: a stale summary/hadError entry would surface
-            // on the next task completion of whatever respawns here.
-            store.paneCompletionInfo.removeValue(forKey: paneId)
+            SessionStore.shared.terminalDidExit(paneId)
         }
     }
 
@@ -1627,6 +1623,18 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
     func focusTerminal(for paneId: UUID) {
         guard let terminal = terminals[paneId] else { return }
         terminal.window?.makeFirstResponder(terminal)
+    }
+
+    func stopTarget(for paneId: UUID) -> TerminalStopTarget {
+        guard let terminal = terminals[paneId] else {
+            return TerminalStopTarget(paneId: paneId, instanceId: nil, activity: .stopped)
+        }
+        guard let view = terminal as? ClickThroughTerminalView else {
+            return TerminalStopTarget(paneId: paneId, instanceId: nil, activity: .unknown)
+        }
+        return TerminalStopTarget(paneId: paneId, instanceId: view.agentInstanceId,
+                                  activity: AgentProcessProbe.activity(pid: view.process.shellPid,
+                                    descriptor: view.process.childfd, running: view.process.running))
     }
 
     func terminalInstance(for paneId: UUID) -> UUID? {

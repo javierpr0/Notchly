@@ -38,6 +38,12 @@ final class L10n {
 
     var showInNotch: String { isSpanish ? "Mostrar en notch..." : "Show in notch..." }
     var viewAction: String { isSpanish ? "Ver" : "View" }
+    var processStopTitle: String { isSpanish ? "Procesos activos" : "Running processes" }
+    var processStopMessage: String { isSpanish ? "Esta acción detendrá los procesos siguientes:" : "This action will stop the following processes:" }
+    var processStopUnknown: String { isSpanish ? "No se pudieron comprobar los procesos de una terminal. No se ha detenido nada. Vuelve a intentarlo." : "Could not inspect a terminal's processes. Nothing was stopped. Try again." }
+    var processStopChanged: String { isSpanish ? "Los procesos han cambiado. No se ha detenido nada. Vuelve a intentarlo." : "The processes changed. Nothing was stopped. Try again." }
+    var processStopWorktree: String { isSpanish ? "Detén los procesos de esta sesión antes de eliminar el worktree." : "Stop this session's processes before deleting its worktree." }
+    var stopProcesses: String { isSpanish ? "Detener y continuar" : "Stop and continue" }
     var reviewInput: String { isSpanish ? "Revisar solicitud" : "Review request" }
     var newSession: String { isSpanish ? "Nueva sesión" : "New Session" }
     var checkpoint: String { isSpanish ? "Punto de control" : "Checkpoint" }
@@ -141,8 +147,6 @@ final class L10n {
     var renameTab: String { isSpanish ? "Renombrar pestaña" : "Rename Tab" }
     var restart: String { isSpanish ? "Reiniciar" : "Restart" }
     var close: String { isSpanish ? "Cerrar" : "Close" }
-    var closeTabConfirm: String { isSpanish ? "Cerrar pestaña" : "Close Tab" }
-    var closeTabConfirmMessage: String { isSpanish ? "Esta pestaña está trabajando. Cerrarla termina su terminal y se pierde lo que esté ejecutando." : "This tab is busy. Closing it ends its terminal and any running work is lost." }
     var restore: String { isSpanish ? "Restaurar" : "Restore" }
     var duplicateTab: String { isSpanish ? "Duplicar pestaña" : "Duplicate Tab" }
     var openInWorktree: String { isSpanish ? "Abrir en worktree" : "Open in Worktree" }

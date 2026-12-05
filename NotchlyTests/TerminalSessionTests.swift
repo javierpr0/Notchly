@@ -7,6 +7,20 @@ final class TerminalSessionTests: XCTestCase {
         TerminalSession(projectName: "demo", projectPath: "/proj")
     }
 
+    func testExitedPaneClearsActivityWithoutTouchingOtherPanes() {
+        var s = session()
+        let first = s.focusedPaneId
+        let (root, second) = s.splitRoot.splitting(first, direction: .horizontal)
+        s.splitRoot = root
+        s.paneStatuses[first] = .working
+        s.paneStatuses[second] = .waitingForInput
+        s.paneWorkingStartedAt[first] = Date()
+        s.clearPaneActivity(first)
+        XCTAssertNil(s.paneStatuses[first])
+        XCTAssertNil(s.paneWorkingStartedAt[first])
+        XCTAssertEqual(s.terminalStatus, .waitingForInput)
+    }
+
     func testNotificationReviewRequiresExactLivePaneInstance() {
         var s = session()
         let instance = UUID()

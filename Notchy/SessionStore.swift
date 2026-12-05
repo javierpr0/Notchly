@@ -331,9 +331,13 @@ class SessionStore {
         guard let index = sessions.firstIndex(where: { $0.id == activeSessionId }),
               let request = ManagedAgentLaunch.parse(command) else { return }
         let paneId = sessions[index].focusedPaneId
-        guard TerminalManager.shared.canReplaceWithAgent(paneId) else { return }
+        let sessionId = sessions[index].id
+        guard TerminalManager.shared.canReplaceWithAgent(paneId), confirmStopping([paneId]),
+              let currentIndex = sessions.firstIndex(where: { $0.id == sessionId }),
+              sessions[currentIndex].focusedPaneId == paneId,
+              TerminalManager.shared.canReplaceWithAgent(paneId) else { return }
         TerminalManager.shared.setManagedAgent(request, for: paneId)
-        sessions[index].generation += 1
+        sessions[currentIndex].generation += 1
     }
 
     func cancelActiveTask() {
@@ -641,6 +645,15 @@ class SessionStore {
         unreadSessionIds.insert(sessionId)
     }
 
+    func terminalDidExit(_ paneId: UUID) {
+        completionTransitionTasks.removeValue(forKey: paneId)?.cancel()
+        paneCompletionInfo.removeValue(forKey: paneId)
+        guard let index = sessionIndex(forPane: paneId) else { return }
+        sessions[index].clearPaneActivity(paneId)
+        updateSleepPrevention()
+        NotificationCenter.default.post(name: .NotchyNotchStatusChanged, object: nil)
+    }
+
     func updateTerminalStatus(_ paneId: UUID, status: TerminalStatus) {
         guard let index = sessionIndex(forPane: paneId) else { return }
         // A sleeping session has no live terminals; any in-flight status callback
@@ -882,8 +895,63 @@ class SessionStore {
         }
     }
 
+    private var confirmingProcessStop = false
+
+    private func processStopNotice(_ message: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L10n.shared.processStopTitle
+        alert.informativeText = message
+        alert.runModal()
+    }
+
+    func confirmStopping(_ paneIds: [UUID]) -> Bool {
+        guard !confirmingProcessStop else { return false }
+        confirmingProcessStop = true
+        setDialogVisible(true, owner: "process-stop")
+        defer {
+            confirmingProcessStop = false
+            setDialogVisible(false, owner: "process-stop")
+        }
+        let targets = paneIds.map { TerminalManager.shared.stopTarget(for: $0) }
+        guard !targets.contains(where: { $0.activity == .unknown }) else {
+            processStopNotice(L10n.shared.processStopUnknown)
+            return false
+        }
+        let running = targets.filter { $0.activity.requiresConfirmation }
+        guard !running.isEmpty else { return true }
+        let labels = running.map { target in
+            let name = sessionIndex(forPane: target.paneId).map { sessions[$0].projectName } ?? ""
+            if case .running(let processes) = target.activity {
+                return "\(ShellSafety.sanitizeForDisplay(name)): \(processes.map { ShellSafety.sanitizeForDisplay($0.label) }.joined(separator: ", "))"
+            }
+            return ShellSafety.sanitizeForDisplay(name)
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L10n.shared.processStopTitle
+        alert.informativeText = ([L10n.shared.processStopMessage] + labels).joined(separator: "\n")
+        alert.addButton(withTitle: L10n.shared.cancel)
+        alert.addButton(withTitle: L10n.shared.stopProcesses)
+        guard alert.runModal() == .alertSecondButtonReturn else { return false }
+        let current = paneIds.map { TerminalManager.shared.stopTarget(for: $0) }
+        guard TerminalStopTarget.permitsStop(confirmed: targets, current: current, userApproved: true) else {
+            processStopNotice(L10n.shared.processStopChanged)
+            return false
+        }
+        return true
+    }
+
+    func confirmQuitting() -> Bool {
+        let panes = sessions.flatMap { $0.splitRoot.allPaneIds }
+        return confirmStopping(panes) && panes == sessions.flatMap { $0.splitRoot.allPaneIds }
+    }
+
     func restartSession(_ id: UUID) {
-        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        guard let session = sessions.first(where: { $0.id == id }),
+              confirmStopping(session.splitRoot.allPaneIds),
+              let index = sessions.firstIndex(where: { $0.id == id }),
+              sessions[index].splitRoot.allPaneIds == session.splitRoot.allPaneIds else { return }
         cancelCompletionTransitions(forSession: id)
         for paneId in sessions[index].splitRoot.allPaneIds {
             TerminalManager.shared.destroyTerminal(for: paneId)
@@ -899,6 +967,13 @@ class SessionStore {
     /// directories are preserved so `wakeSession` can spawn fresh shells in the
     /// same layout. While sleeping, the session contributes no aggregate status.
     func sleepSession(_ id: UUID) {
+        guard let session = sessions.first(where: { $0.id == id }), !session.isSleeping,
+              confirmStopping(session.splitRoot.allPaneIds),
+              sessions.first(where: { $0.id == id })?.splitRoot.allPaneIds == session.splitRoot.allPaneIds else { return }
+        sleepConfirmedSession(id)
+    }
+
+    private func sleepConfirmedSession(_ id: UUID) {
         guard let index = sessions.firstIndex(where: { $0.id == id }),
               !sessions[index].isSleeping else { return }
 
@@ -950,9 +1025,12 @@ class SessionStore {
     /// One-shot way to free resources when many tabs accumulated.
     func sleepInactiveTabs(except keepId: UUID? = nil) {
         let preserve = keepId ?? activeSessionId
-        for session in sessions where !session.isSleeping && session.id != preserve {
-            sleepSession(session.id)
-        }
+        let candidates = sessions.filter { !$0.isSleeping && $0.id != preserve }
+        let panes = candidates.flatMap { $0.splitRoot.allPaneIds }
+        guard confirmStopping(panes),
+              sessions.filter({ !$0.isSleeping && $0.id != preserve }).map(\.id) == candidates.map(\.id),
+              sessions.filter({ !$0.isSleeping && $0.id != preserve }).flatMap({ $0.splitRoot.allPaneIds }) == panes else { return }
+        for session in candidates { sleepConfirmedSession(session.id) }
     }
 
     /// Wakes every sleeping session. Used when the user wants to see all tabs
@@ -970,8 +1048,13 @@ class SessionStore {
     /// Closes a tab. When `discardWorktree` is true and the tab is a worktree,
     /// its git worktree and branch are deleted; otherwise they're left on disk.
     func closeSession(_ id: UUID, discardWorktree: Bool = false) {
-        guard !busyWorktreeSessions.contains(id) else { return }
+        guard !busyWorktreeSessions.contains(id),
+              let session = sessions.first(where: { $0.id == id }) else { return }
         if discardWorktree {
+            guard !session.splitRoot.allPaneIds.contains(where: { TerminalManager.shared.stopTarget(for: $0).activity.requiresConfirmation }) else {
+                processStopNotice(L10n.shared.processStopWorktree)
+                return
+            }
             guard let handle = sessions.first(where: { $0.id == id })?.worktreeHandle else { return }
             busyWorktreeSessions.insert(id)
             Task {
@@ -990,6 +1073,8 @@ class SessionStore {
             }
             return
         }
+        guard confirmStopping(session.splitRoot.allPaneIds),
+              sessions.first(where: { $0.id == id })?.splitRoot.allPaneIds == session.splitRoot.allPaneIds else { return }
         cancelCompletionTransitions(forSession: id)
         dropDialogOwners(forSession: id)
         if let session = sessions.first(where: { $0.id == id }) {
@@ -1031,23 +1116,23 @@ class SessionStore {
     }
 
     func closeFocusedPane() {
-        guard let index = sessions.firstIndex(where: { $0.id == activeSessionId }) else { return }
-        let paneId = sessions[index].focusedPaneId
+        guard let session = activeSession else { return }
+        let paneId = session.focusedPaneId
+        guard session.splitRoot.allPaneIds.count > 1 else { closeSession(session.id); return }
+        guard confirmStopping([paneId]),
+              let index = sessions.firstIndex(where: { $0.id == session.id }),
+              sessions[index].splitRoot.allPaneIds == session.splitRoot.allPaneIds,
+              let newRoot = sessions[index].splitRoot.removing(paneId) else { return }
 
+        completionTransitionTasks.removeValue(forKey: paneId)?.cancel()
         sessions[index].taskQueue.cancelTasks(forPane: paneId)
         TerminalManager.shared.destroyTerminal(for: paneId, forgetAgent: true)
-        sessions[index].paneStatuses.removeValue(forKey: paneId)
-        sessions[index].paneWorkingStartedAt.removeValue(forKey: paneId)
-
-        if let newRoot = sessions[index].splitRoot.removing(paneId) {
-            sessions[index].splitRoot = newRoot
-            sessions[index].focusedPaneId = newRoot.allPaneIds.first ?? sessions[index].focusedPaneId
-            startNextQueuedTaskIfPossible(for: sessions[index].id)
-            updateSleepPrevention()
-            persistSessions()
-        } else {
-            closeSession(sessions[index].id)
-        }
+        sessions[index].clearPaneActivity(paneId)
+        sessions[index].splitRoot = newRoot
+        sessions[index].focusedPaneId = newRoot.allPaneIds.first ?? sessions[index].focusedPaneId
+        startNextQueuedTaskIfPossible(for: sessions[index].id)
+        updateSleepPrevention()
+        persistSessions()
     }
 
     func focusPane(_ paneId: UUID) {

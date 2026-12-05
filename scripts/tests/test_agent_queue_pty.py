@@ -23,6 +23,15 @@ import Darwin
 if CommandLine.arguments[1] == "packet" {
     let prompt = String(data: Data(base64Encoded: CommandLine.arguments[2])!, encoding: .utf8)!
     print(Data(AgentPromptPolicy.packet(for: prompt)!.utf8).base64EncodedString())
+} else if CommandLine.arguments[1] == "activity" {
+    let pid = Int32(CommandLine.arguments[2])!
+    let fd = Int32(CommandLine.arguments[3])!
+    switch AgentProcessProbe.activity(pid: pid, descriptor: fd, running: true) {
+    case .stopped: print("stopped")
+    case .idleShell: print("shell")
+    case .unknown: print("unknown")
+    case .running(let processes): print(processes.map { $0.label }.joined(separator: ","))
+    }
 } else {
     let pid = Int32(CommandLine.arguments[1])!
     let fd = Int32(CommandLine.arguments[2])!
@@ -61,6 +70,30 @@ if CommandLine.arguments[1] == "packet" {
         result = subprocess.check_output([str(self.probe), str(pid), str(fd), expected],
                                          pass_fds=(fd,), text=True, timeout=3)
         return result.strip() == "true"
+
+    def activity(self, pid, fd):
+        return subprocess.check_output([str(self.probe), "activity", str(pid), str(fd)],
+                                       pass_fds=(fd,), text=True, timeout=3).strip()
+
+    def test_activity_recognizes_native_foreground_process_and_shell(self):
+        pid, fd = self.native()
+        self.assertEqual(self.activity(pid, fd), "cat")
+        pid, fd = self.spawn("/bin/sh")
+        deadline = time.monotonic() + 2
+        while self.activity(pid, fd) != "shell":
+            if time.monotonic() > deadline:
+                self.fail("idle shell was not recognized")
+            time.sleep(0.02)
+
+    def test_activity_recognizes_background_job_in_idle_shell(self):
+        pid, fd = self.spawn("/bin/sh")
+        select.select([fd], [], [], 2)
+        os.write(fd, b"sleep 5 &\n")
+        deadline = time.monotonic() + 2
+        while "sleep" not in self.activity(pid, fd):
+            if time.monotonic() > deadline:
+                self.fail("background job was not recognized")
+            time.sleep(0.02)
 
     def native(self):
         pid, fd = self.spawn("/bin/cat")

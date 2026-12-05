@@ -9,6 +9,32 @@ func readyAgentEndpoint(paneId: UUID = UUID(), instanceId: UUID = UUID()) -> Age
 
 @MainActor
 final class AgentQueuePolicyTests: XCTestCase {
+    func testProcessActivityProtectsRunningAndUnknownProcesses() {
+        let process = TerminalProcessIdentity(pid: 123, executable: "/bin/cat")
+        XCTAssertEqual(process.label, "cat")
+        XCTAssertTrue(TerminalProcessActivity.running([process]).requiresConfirmation)
+        XCTAssertTrue(TerminalProcessActivity.unknown.requiresConfirmation)
+        XCTAssertFalse(TerminalProcessActivity.idleShell.requiresConfirmation)
+        XCTAssertFalse(TerminalProcessActivity.stopped.requiresConfirmation)
+        XCTAssertEqual(AgentProcessProbe.activity(pid: -1, descriptor: -1, running: true), .unknown)
+        XCTAssertEqual(AgentProcessProbe.activity(pid: -1, descriptor: -1, running: false), .stopped)
+    }
+
+    func testClosingMultiplePanesRequiresConsentAndUnchangedProcessIdentity() {
+        let first = TerminalStopTarget(paneId: UUID(), instanceId: UUID(), activity: .idleShell)
+        let pid = TerminalProcessIdentity(pid: 123, executable: "/bin/cat")
+        let second = TerminalStopTarget(paneId: UUID(), instanceId: UUID(), activity: .running([pid]))
+        let targets = [first, second]
+        XCTAssertTrue(TerminalStopTarget.permitsStop(confirmed: [first], current: [first], userApproved: false))
+        XCTAssertFalse(TerminalStopTarget.permitsStop(confirmed: targets, current: targets, userApproved: false))
+        XCTAssertTrue(TerminalStopTarget.permitsStop(confirmed: targets, current: targets, userApproved: true))
+        let replacement = TerminalStopTarget(paneId: second.paneId, instanceId: UUID(), activity: second.activity)
+        XCTAssertFalse(TerminalStopTarget.permitsStop(confirmed: targets, current: [first, replacement], userApproved: true))
+        let unknown = TerminalStopTarget(paneId: second.paneId, instanceId: second.instanceId, activity: .unknown)
+        XCTAssertFalse(TerminalStopTarget.permitsStop(confirmed: [unknown], current: [unknown], userApproved: true))
+        XCTAssertFalse(TerminalStopTarget.permitsStop(confirmed: targets, current: [first], userApproved: true))
+    }
+
     func testManagedCommandsRejectShellSyntaxAndUnrecognizedOptions() {
         for command in ["claude; touch file", "claude && sh", "sh", "claude --print", "opencode run", "$(claude)", "claude --resume abc"] {
             XCTAssertNil(ManagedAgentLaunch.parse(command), command)

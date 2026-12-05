@@ -23,6 +23,9 @@ import Darwin
 if CommandLine.arguments[1] == "packet" {
     let prompt = String(data: Data(base64Encoded: CommandLine.arguments[2])!, encoding: .utf8)!
     print(Data(AgentPromptPolicy.packet(for: prompt)!.utf8).base64EncodedString())
+} else if CommandLine.arguments[1] == "resolve" {
+    let env = AgentLaunchEnvironment(variables: ["PATH": CommandLine.arguments[2]])
+    print(try env.executable(named: CommandLine.arguments[3]))
 } else if CommandLine.arguments[1] == "owner" {
     let pid = Int32(CommandLine.arguments[2])!
     let fd = Int32(CommandLine.arguments[3])!
@@ -113,6 +116,25 @@ if CommandLine.arguments[1] == "packet" {
                 break
             if time.monotonic() > deadline:
                 self.fail(f"provider process was not recognized: {value}")
+            time.sleep(0.02)
+
+    def test_resolved_launch_path_matches_kernel_through_alias(self):
+        folder = Path(self.folder.name) / "canonical-launch"
+        folder.mkdir()
+        fixture = folder / "claude"
+        subprocess.run(["/usr/bin/clang", "-x", "c", "-", "-o", str(fixture)],
+                       input="#include <unistd.h>\nint main(void) { char b; while (read(0, &b, 1) > 0) {} return 0; }",
+                       text=True, check=True, capture_output=True, timeout=30)
+        alias = Path(self.folder.name) / "launch-alias"
+        alias.symlink_to(folder, target_is_directory=True)
+        expected = subprocess.check_output([str(self.probe), "resolve", str(alias), "claude"],
+                                           text=True, timeout=3).strip()
+        self.assertEqual(expected, str(fixture.resolve()))
+        pid, fd = self.spawn(str(alias / "claude"))
+        deadline = time.monotonic() + 2
+        while not self.verified(pid, fd, expected):
+            if time.monotonic() >= deadline:
+                self.fail("resolved launch path did not match the foreground kernel path")
             time.sleep(0.02)
 
     def test_provider_identity_survives_child_taking_foreground(self):

@@ -194,10 +194,12 @@ nonisolated struct AgentLaunchEnvironment {
         guard !name.isEmpty, !name.contains("/"), name != ".", name != ".." else { throw AgentLaunchError.unavailable }
         let directories = (variables["PATH"] ?? "").split(separator: ":").map(String.init)
         for directory in directories {
-            let url = URL(fileURLWithPath: directory).appendingPathComponent(name).resolvingSymlinksInPath()
-            if FileManager.default.isExecutableFile(atPath: url.path),
+            let candidate = URL(fileURLWithPath: directory).appendingPathComponent(name)
+            guard let path = AgentProcessProbe.canonicalExecutable(candidate.path) else { continue }
+            let url = URL(fileURLWithPath: path)
+            if FileManager.default.isExecutableFile(atPath: path),
                (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
-                return url.path
+                return path
             }
         }
         throw AgentLaunchError.unavailable
@@ -269,7 +271,8 @@ nonisolated struct ResolvedAgentLaunch {
             if name == "env", words.count == 2, ["node", "bun"].contains(words[1]) {
                 processPaths = [try environment.executable(named: words[1])]
             } else if ["node", "bun"].contains(name), interpreter.hasPrefix("/") {
-                processPaths = [URL(fileURLWithPath: interpreter).resolvingSymlinksInPath().path]
+                guard let path = AgentProcessProbe.canonicalExecutable(interpreter) else { throw AgentLaunchError.unavailable }
+                processPaths = [path]
             } else {
                 throw AgentLaunchError.unavailable
             }
@@ -372,6 +375,14 @@ nonisolated struct TerminalStopTarget: Equatable, Sendable {
 }
 
 nonisolated enum AgentProcessProbe {
+    static func canonicalExecutable(_ path: String) -> String? {
+        // proc_pidpath reports the resolved kernel path. Foundation preserves
+        // some macOS aliases such as /var even when resolving symlinks.
+        guard let resolved = realpath(path, nil) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
     static func isShell(_ path: String) -> Bool {
         ["sh", "zsh", "bash", "fish", "dash", "ksh", "csh", "tcsh", "pwsh"]
             .contains((path as NSString).lastPathComponent)

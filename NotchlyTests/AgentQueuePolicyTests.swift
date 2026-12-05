@@ -87,9 +87,25 @@ final class AgentQueuePolicyTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("grok"), withDestinationURL: URL(fileURLWithPath: "/bin/sh"))
         let environment = AgentLaunchEnvironment(variables: ["PATH": root.path])
         XCTAssertEqual(environment.availableProviders, [.codex])
-        XCTAssertEqual(try environment.executable(named: "codex"), codex.resolvingSymlinksInPath().path)
+        XCTAssertEqual(try environment.executable(named: "codex"), ExternalSessionRoots.canonical(codex).path)
         XCTAssertThrowsError(try environment.executable(named: "../codex"))
         XCTAssertThrowsError(try environment.executable(named: "hermes"))
+    }
+
+    func testExecutableResolvesKernelPathThroughParentSymlink() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let actual = root.appendingPathComponent("actual")
+        try FileManager.default.createDirectory(at: actual, withIntermediateDirectories: true)
+        let alias = root.appendingPathComponent("alias")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: actual)
+        let cli = actual.appendingPathComponent("claude")
+        try Data("fixture".utf8).write(to: cli)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+        let environment = AgentLaunchEnvironment(variables: ["PATH": alias.path])
+        XCTAssertEqual(try environment.executable(named: "claude"), ExternalSessionRoots.canonical(cli).path)
+        XCTAssertEqual(AgentProcessProbe.canonicalExecutable("/var"), "/private/var")
     }
 
     func testManualProviderLaunchResolutionDoesNotEnableQueue() throws {
@@ -107,7 +123,7 @@ final class AgentQueuePolicyTests: XCTestCase {
             let launch = try ResolvedTerminalLaunch.resolve(request, shell: shell.path, directory: root.path,
                                                             loginEnvironment: ["PATH": root.path + ":/usr/bin:/bin"])
             XCTAssertNil(launch.managed)
-            XCTAssertEqual(launch.executable, cli.resolvingSymlinksInPath().path)
+            XCTAssertEqual(launch.executable, ExternalSessionRoots.canonical(cli).path)
             XCTAssertEqual(launch.arguments, provider.defaultArguments)
             let result = try ProcessRunner.run(executable: URL(fileURLWithPath: launch.executable),
                                                arguments: launch.arguments, directory: root)

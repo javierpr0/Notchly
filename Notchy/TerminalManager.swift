@@ -151,6 +151,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     private var privacyObserver: NSObjectProtocol?
 
     private var mouseUpMonitor: Any?
+    private var linkClickOrigin: (point: NSPoint, timestamp: TimeInterval)?
     private(set) lazy var searchController = TerminalSearchController()
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -218,6 +219,9 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     private func installSecurityDelegate() {
         let delegate = TerminalSecurityDelegate(forwarding: self, canOpenLink: { [weak self] source in
             guard let self, source === self, let event = NSApp.currentEvent else { return false }
+            guard event.type == .leftMouseUp, let origin = self.linkClickOrigin,
+                  TerminalLinkRecognizer.isClick(distance: hypot(event.locationInWindow.x - origin.point.x, event.locationInWindow.y - origin.point.y),
+                                                  elapsed: event.timestamp - origin.timestamp, clickCount: event.clickCount, selectedText: false) else { return false }
             return TerminalLinkActivation(
                 commandPressed: event.modifierFlags.contains(.command),
                 isMouseClick: event.type == .leftMouseDown || event.type == .leftMouseUp,
@@ -289,6 +293,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
                   let eventWindow = event.window,
                   eventWindow === self.window else { return event }
             let locationInView = self.convert(event.locationInWindow, from: nil)
+            self.linkClickOrigin = self.bounds.contains(locationInView) ? (event.locationInWindow, event.timestamp) : nil
             if self.bounds.contains(locationInView) {
                 if self.window?.firstResponder !== self {
                     self.window?.makeFirstResponder(self)
@@ -872,7 +877,22 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
             //  - anything else         → strip ⌘ so SwiftTerm doesn't try to
             //    open a bogus match (Finder "-50" error popup)
             self.fileActionRequestID = UUID()
-            if event.modifierFlags.contains(.command) {
+            let mods = event.modifierFlags.intersection([.command, .option, .shift, .control])
+            let click = self.linkClickOrigin.map {
+                TerminalLinkRecognizer.isClick(distance: hypot(event.locationInWindow.x - $0.point.x, event.locationInWindow.y - $0.point.y),
+                                                 elapsed: event.timestamp - $0.timestamp, clickCount: event.clickCount, selectedText: false)
+            } ?? false
+            if mods.isEmpty, click, let token = self.tokenUnder(event: event),
+               let url = TerminalLinkRecognizer.webURL(token) {
+                let requestID = self.fileActionRequestID
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.fileActionRequestID == requestID,
+                          let paneId = self.sessionId, TerminalManager.shared.terminals[paneId] === self,
+                          self.window?.firstResponder === self, self.getSelection()?.isEmpty != false else { return }
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            if mods == .command, click {
                 switch self.cmdClickAction(for: event) {
                 case .passThrough:
                     return event
@@ -891,7 +911,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
                               SessionStore.shared.activeSession?.focusedPaneId == paneId,
                               SessionStore.shared.filePreviewEpoch == previewEpoch else { return }
                         if hit.isDirectory { NSWorkspace.shared.open(hit.url) }
-                        else { SessionStore.shared.filePreview = FilePreviewRequest(url: hit.url, line: hit.line) }
+                        else { SessionStore.shared.filePreview = FilePreviewRequest(url: hit.url, line: hit.line, column: hit.column) }
                     }
                 case .none:
                     break
@@ -929,7 +949,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         if Self.urlSchemePrefixes.contains(where: { lower.hasPrefix($0) }) {
             return .passThrough
         }
-        if let url = Self.schemelessWebURL(from: token) {
+        if let url = TerminalLinkRecognizer.webURL(token) {
             return .openAsURL(url)
         }
         return directoryUpdates.hasPending ? .none : .resolvePath(token)
@@ -942,67 +962,14 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         guard terminal.cols > 0, terminal.rows > 0 else { return nil }
 
         let point = convert(event.locationInWindow, from: nil)
-        let cellHeight = frame.height / CGFloat(terminal.rows)
-        let cellWidth = frame.width / CGFloat(terminal.cols)
-        guard cellHeight > 0, cellWidth > 0 else { return nil }
-
-        let viewportRow = Int((frame.height - point.y) / cellHeight)
-        guard viewportRow >= 0, viewportRow < terminal.rows else { return nil }
-
-        let col = Int(point.x / cellWidth)
-        guard col >= 0 else { return nil }
-
-        let absoluteRow = viewportRow + terminal.buffer.yDisp
-        guard let line = readBufferLine(absoluteRow: absoluteRow) else { return nil }
-
-        // Find the whitespace-delimited token that contains column `col`.
-        var start = line.startIndex
-        var cursor = 0
-        var end = line.endIndex
-        var foundStart: String.Index? = nil
-        for idx in line.indices {
-            let ch = line[idx]
-            if ch == " " || ch == "\t" {
-                if let s = foundStart, cursor > col {
-                    start = s
-                    end = idx
-                    foundStart = nil
-                    break
-                }
-                foundStart = nil
-            } else if foundStart == nil {
-                foundStart = idx
-            }
-            if cursor == col, let s = foundStart {
-                start = s
-            }
-            cursor += 1
-        }
-        if let s = foundStart, cursor >= col {
-            start = s
-            end = line.endIndex
-        }
-
-        return String(line[start..<end]).trimmingCharacters(in: CharacterSet(charactersIn: "\"'()[],;"))
-    }
-
-    private static let localhostRegex = try? NSRegularExpression(
-        pattern: "^(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0)(?::[0-9]+)?(?:/.*)?$",
-        options: [.caseInsensitive]
-    )
-
-    /// URLs people paste without a scheme: "www.example.com" and dev servers
-    /// like "localhost:3000". Returns a browsable URL with the scheme fixed up.
-    private static func schemelessWebURL(from token: String) -> URL? {
-        let lower = token.lowercased()
-        if lower.hasPrefix("www."), lower.dropFirst(4).contains(".") {
-            return TerminalLinkPolicy.url(from: "https://\(token)")
-        }
-        let range = NSRange(token.startIndex..., in: token)
-        if let regex = localhostRegex, regex.firstMatch(in: token, range: range) != nil {
-            return TerminalLinkPolicy.url(from: "http://\(token)")
-        }
-        return nil
+        let cell = computeCellSize()
+        guard cell.width > 0, cell.height > 0 else { return nil }
+        let row = Int((bounds.height - point.y) / cell.height)
+        let col = Int(point.x / cell.width)
+        guard row >= 0, row < terminal.rows, col >= 0, col < terminal.cols else { return nil }
+        let start = max(0, row - 2), end = min(terminal.rows, row + 3)
+        let lines = (start..<end).map { readRow($0, in: terminal, to: terminal.cols) }
+        return TerminalLinkRecognizer.token(rows: lines, row: row - start, column: col, columns: terminal.cols)
     }
 
     private func installRightClickMonitor() {

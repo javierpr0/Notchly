@@ -311,3 +311,22 @@ final class TerminalSecurityTests: XCTestCase {
         XCTAssertEqual(accepted?.command, "fixture")
     }
 }
+
+@MainActor
+final class TerminalLinkRecognizerTests: XCTestCase {
+    func testSingleClickDoesNotConsumeSelectionGesture() {
+        XCTAssertTrue(TerminalLinkRecognizer.isClick(distance: 0, elapsed: 0.2, clickCount: 1, selectedText: false))
+        XCTAssertFalse(TerminalLinkRecognizer.isClick(distance: 12, elapsed: 0.2, clickCount: 1, selectedText: false))
+        XCTAssertFalse(TerminalLinkRecognizer.isClick(distance: 0, elapsed: 0.2, clickCount: 2, selectedText: false))
+        XCTAssertFalse(TerminalLinkRecognizer.isClick(distance: 0, elapsed: 0.2, clickCount: 1, selectedText: true))
+    }
+
+    func testWrappedVisibleLinkAndPath() {
+        let rows = ["https://exam", "ple.com/a   "]
+        XCTAssertEqual(TerminalLinkRecognizer.token(rows: rows, row: 1, column: 3, columns: 12), "https://example.com/a")
+        XCTAssertNotNil(TerminalLinkRecognizer.webURL("www.example.com"))
+        XCTAssertNil(TerminalLinkRecognizer.webURL("mailto:x@example.com"))
+        XCTAssertNil(TerminalLinkRecognizer.webURL("javascript:alert(1)"))
+        XCTAssertEqual(TerminalLinkRecognizer.token(rows: ["src/verylong", "file.sw:9:3 "], row: 0, column: 4, columns: 12), "src/verylongfile.sw:9:3")
+    }
+}

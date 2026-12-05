@@ -209,4 +209,24 @@ final class PasteAndPreviewTests: XCTestCase {
         XCTAssertFalse(gate.accepts(token, cancelled: false))
         XCTAssertTrue(gate.accepts(reopened, cancelled: false))
     }
+
+    func testPathLineAndColumnPreserveLiteralFileNames() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("source.swift")
+        try Data("fixture".utf8).write(to: file)
+        let hit = try XCTUnwrap(PreviewPathResolver.resolve("source.swift:17:4", directory: root.path))
+        XCTAssertEqual(hit.url, file)
+        XCTAssertEqual(hit.line, 17)
+        XCTAssertEqual(hit.column, 4)
+        let literal = root.appendingPathComponent("source.swift:17:4")
+        try Data("literal".utf8).write(to: literal)
+        let literalHit = try XCTUnwrap(PreviewPathResolver.resolve("source.swift:17:4", directory: root.path))
+        XCTAssertNil(literalHit.line)
+        XCTAssertNil(literalHit.column)
+        XCTAssertNil(PreviewPathResolver.resolve("javascript:alert(1)", directory: root.path))
+        XCTAssertNil(TerminalLinkPolicy.localFileURL(from: "file:///tmp/a%0ab"))
+    }
+
 }

@@ -21,6 +21,7 @@ struct FilePreviewView: View {
 
     @State private var retryID = UUID()
     @State private var loadGate = PreviewLoadGate()
+    @State private var imageScale: CGFloat = 1
 
     private var content: Content? {
         guard loadedContent?.requestID == request.id else { return nil }
@@ -40,11 +41,19 @@ struct FilePreviewView: View {
             Divider().overlay(Color.white.opacity(0.1))
             switch content {
             case .text(let string):
-                TextFileView(text: string, highlightLine: request.line)
+                TextFileView(text: string, highlightLine: request.line, highlightColumn: request.column)
             case .image(let image):
-                ScrollView([.horizontal, .vertical]) {
-                    Image(nsImage: image)
-                        .padding(12)
+                VStack(spacing: 5) {
+                    HStack {
+                        Button { imageScale = max(0.25, imageScale / 1.25) } label: { Image(systemName: "minus.magnifyingglass") }
+                        Button("\(Int(imageScale * 100))%") { imageScale = 1 }
+                        Button { imageScale = min(4, imageScale * 1.25) } label: { Image(systemName: "plus.magnifyingglass") }
+                    }.buttonStyle(.plain).padding(.top, 6)
+                    ScrollView([.horizontal, .vertical]) {
+                        Image(nsImage: image).resizable()
+                            .frame(width: image.size.width * imageScale, height: image.size.height * imageScale)
+                            .padding(12)
+                    }
                 }
             case .accessDenied(let issue):
                 VStack(alignment: .leading, spacing: 12) {
@@ -86,7 +95,7 @@ struct FilePreviewView: View {
                     Text(request.url.lastPathComponent)
                         .font(.system(size: 12, weight: .semibold))
                     if let line = request.line {
-                        Text(":\(line)")
+                        Text(":\(line)" + (request.column.map { ":\($0)" } ?? ""))
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                     }
@@ -132,6 +141,7 @@ struct FilePreviewView: View {
     private func load() async {
         guard !Task.isCancelled, SessionStore.shared.filePreview == request else { return }
         loadedContent = nil
+        imageScale = 1
         let token = loadGate.begin()
         let epoch = SessionStore.shared.filePreviewEpoch
         let requested = request
@@ -163,10 +173,12 @@ struct FilePreviewView: View {
 private struct TextFileView: NSViewRepresentable {
     let text: String
     let highlightLine: Int?
+    let highlightColumn: Int?
 
     final class Coordinator {
         var scrollGate = PreviewLoadGate()
         var highlightLine: Int?
+        var highlightColumn: Int?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -203,13 +215,14 @@ private struct TextFileView: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? NSTextView else { return }
-        guard textView.string != text || context.coordinator.highlightLine != highlightLine else { return }
+        guard textView.string != text || context.coordinator.highlightLine != highlightLine || context.coordinator.highlightColumn != highlightColumn else { return }
         let coordinator = context.coordinator
         let token = coordinator.scrollGate.begin()
         coordinator.highlightLine = highlightLine
+        coordinator.highlightColumn = highlightColumn
         textView.string = text
         guard let line = highlightLine else { return }
-        let range = Self.range(ofLine: line, in: text)
+        let range = Self.range(ofLine: line, column: highlightColumn, in: text)
         // Defer until after layout so the scroll target exists.
         DispatchQueue.main.async {
             guard coordinator.scrollGate.accepts(token, cancelled: false), textView.window != nil else { return }
@@ -219,7 +232,7 @@ private struct TextFileView: NSViewRepresentable {
     }
 
     /// NSRange of a 1-based line number (the whole line, without its newline).
-    private static func range(ofLine line: Int, in text: String) -> NSRange {
+    private static func range(ofLine line: Int, column: Int?, in text: String) -> NSRange {
         var current = 1
         var start = text.startIndex
         while current < line, let newline = text[start...].firstIndex(of: "\n") {
@@ -227,6 +240,10 @@ private struct TextFileView: NSViewRepresentable {
             current += 1
         }
         let end = text[start...].firstIndex(of: "\n") ?? text.endIndex
+        if let column, column > 0, start < end {
+            let position = text.index(start, offsetBy: column - 1, limitedBy: end) ?? end
+            if position < end { return NSRange(position..<text.index(after: position), in: text) }
+        }
         return NSRange(start..<end, in: text)
     }
 }

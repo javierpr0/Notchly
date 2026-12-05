@@ -5,6 +5,13 @@ nonisolated struct FilePreviewRequest: Equatable, Sendable {
     let id = UUID()
     let url: URL
     let line: Int?
+    let column: Int?
+
+    init(url: URL, line: Int?, column: Int? = nil) {
+        self.url = url
+        self.line = line
+        self.column = column
+    }
 }
 
 nonisolated enum PreviewFileLoader {
@@ -98,10 +105,11 @@ nonisolated enum PreviewPathResolver {
     struct Hit: Sendable {
         let url: URL
         let line: Int?
+        var column: Int? = nil
         let isDirectory: Bool
     }
 
-    private static let lineSuffix = try? NSRegularExpression(pattern: "^(.+?):([0-9]+)(?::[0-9]+)?$")
+    private static let lineSuffix = try? NSRegularExpression(pattern: "^(.+?):([0-9]+)(?::([0-9]+))?$")
 
     static func resolve(_ token: String, directory: String?, inspect: (URL) throws -> Bool = {
         try FileManager.default.attributesOfItem(atPath: $0.path)[.type] as? FileAttributeType == .typeDirectory
@@ -113,10 +121,12 @@ nonisolated enum PreviewPathResolver {
         if let match = lineSuffix?.firstMatch(in: token, range: range),
            let pathRange = Range(match.range(at: 1), in: token), let lineRange = Range(match.range(at: 2), in: token),
            let url = candidate(String(token[pathRange]), directory: directory) {
-            do { return Hit(url: url, line: Int(token[lineRange]), isDirectory: try inspect(url)) }
+            let line = Int(token[lineRange]).flatMap { $0 > 0 ? $0 : nil }
+            let column = Range(match.range(at: 3), in: token).flatMap { Int(token[$0]) }.flatMap { $0 > 0 ? $0 : nil }
+            do { return Hit(url: url, line: line, column: column, isDirectory: try inspect(url)) }
             catch {
                 if FileAccessIssue.from(error, operation: .preview, url: url) != nil {
-                    return Hit(url: url, line: Int(token[lineRange]), isDirectory: false)
+                    return Hit(url: url, line: line, column: column, isDirectory: false)
                 }
             }
         }
@@ -131,8 +141,9 @@ nonisolated enum PreviewPathResolver {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while let first = text.first, "\"'([".contains(first) { text.removeFirst() }
         while let last = text.last, "\"')],:;.".contains(last) { text.removeLast() }
-        guard !text.isEmpty else { return nil }
+        guard !text.isEmpty, !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return nil }
         if text.lowercased().hasPrefix("file://") { return TerminalLinkPolicy.localFileURL(from: text) }
+        if text.contains("://") || ["javascript:", "data:", "mailto:"].contains(where: { text.lowercased().hasPrefix($0) }) { return nil }
         let expanded = (text as NSString).expandingTildeInPath
         if expanded.hasPrefix("/") { return URL(fileURLWithPath: expanded) }
         guard let directory else { return nil }

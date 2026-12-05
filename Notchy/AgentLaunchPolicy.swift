@@ -263,3 +263,59 @@ nonisolated enum AgentLaunchPolicy: Equatable {
         }
     }
 }
+
+nonisolated struct ExternalConversationID: Codable, Hashable, Sendable {
+    let provider: AgentProvider
+    let sessionID: String
+
+    static func valid(_ value: String) -> Bool {
+        let bytes = value.utf8
+        func alphanumeric(_ b: UInt8) -> Bool {
+            (48...57).contains(b) || (65...90).contains(b) || (97...122).contains(b)
+        }
+        return (1...128).contains(bytes.count) && bytes.first.map(alphanumeric) == true &&
+            bytes.allSatisfy { alphanumeric($0) || $0 == 45 || $0 == 95 }
+    }
+
+    var resumeArguments: [String]? {
+        guard isValid else { return nil }
+        switch provider {
+        case .claude, .hermes: return ["--resume", sessionID]
+        case .codex: return ["resume", sessionID]
+        case .openCode: return ["--session", sessionID]
+        default: return nil
+        }
+    }
+
+    var isValid: Bool {
+        [.claude, .codex, .openCode, .hermes].contains(provider) && Self.valid(sessionID)
+    }
+}
+
+nonisolated struct ExternalConversationReference: Codable, Equatable, Sendable {
+    let id: ExternalConversationID
+    let directory: String
+    let storageRoot: String
+
+    var isValid: Bool {
+        id.isValid && [directory, storageRoot].allSatisfy {
+            $0.hasPrefix("/") && $0.utf8.count <= 4096 &&
+            !$0.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+        }
+    }
+
+    func sameConversation(as other: Self) -> Bool {
+        id == other.id && storageRoot == other.storageRoot
+    }
+
+    var storageEnvironment: [String: String] {
+        guard isValid else { return [:] }
+        switch id.provider {
+        case .claude: return ["CLAUDE_CONFIG_DIR": storageRoot]
+        case .codex: return ["CODEX_HOME": storageRoot]
+        case .openCode: return ["XDG_DATA_HOME": storageRoot]
+        case .hermes: return ["HERMES_HOME": storageRoot]
+        default: return [:]
+        }
+    }
+}

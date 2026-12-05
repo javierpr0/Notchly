@@ -2,24 +2,6 @@ import Foundation
 import SQLite3
 import Darwin
 
-nonisolated struct ExternalConversationID: Codable, Hashable, Sendable {
-    let provider: AgentProvider
-    let sessionID: String
-
-    static func valid(_ value: String) -> Bool {
-        let bytes = value.utf8
-        func alphanumeric(_ b: UInt8) -> Bool {
-            (48...57).contains(b) || (65...90).contains(b) || (97...122).contains(b)
-        }
-        return (1...128).contains(bytes.count) && bytes.first.map(alphanumeric) == true &&
-            bytes.allSatisfy { alphanumeric($0) || $0 == 45 || $0 == 95 }
-    }
-
-    var isValid: Bool {
-        [.claude, .codex, .openCode, .hermes].contains(provider) && Self.valid(sessionID)
-    }
-}
-
 nonisolated struct ExternalSessionMetadata: Identifiable, Equatable, Sendable {
     let id: ExternalConversationID
     let directory: String
@@ -67,6 +49,16 @@ nonisolated struct ExternalSessionRoots: Sendable {
         openCode = configured("XDG_DATA_HOME", fallback: home.appendingPathComponent(".local/share")).appendingPathComponent("opencode")
         hermes = configured("HERMES_HOME", fallback: home.appendingPathComponent(".hermes"))
     }
+    func storageRoot(for provider: AgentProvider) -> URL? {
+        switch provider {
+        case .claude: return claude
+        case .codex: return codex
+        case .openCode: return openCode.deletingLastPathComponent()
+        case .hermes: return hermes
+        default: return nil
+        }
+    }
+
 }
 
 nonisolated struct ExternalSessionPage: Sendable {
@@ -75,6 +67,8 @@ nonisolated struct ExternalSessionPage: Sendable {
     let nextOffset: Int?
     let truncated: Bool
     let unavailableProviders: Set<AgentProvider>
+    let availableDirectories: Set<String>
+    let references: [ExternalConversationID: ExternalConversationReference]
 }
 
 actor ExternalSessionIndex {
@@ -115,6 +109,7 @@ actor ExternalSessionIndex {
     private var records: [ExternalSessionMetadata] = []
     private var truncated = false
     private var unavailable: Set<AgentProvider> = []
+    private var currentRoots: ExternalSessionRoots?
     private(set) var parsedSources = 0
 
     func clear() {
@@ -123,16 +118,17 @@ actor ExternalSessionIndex {
         truncated = false
         unavailable.removeAll()
         parsedSources = 0
+        currentRoots = nil
     }
 
-    func refresh(roots: ExternalSessionRoots) throws {
+    func refresh(roots: ExternalSessionRoots, only providerFilter: AgentProvider? = nil) throws {
         var next: [CacheKey: Cached] = [:]
         var indexed: [ExternalConversationID: ExternalSessionMetadata] = [:]
         var failures: Set<AgentProvider> = []
         var limited = false
         var parsed = 0
 
-        for provider in Self.supportedProviders {
+        for provider in Self.supportedProviders where providerFilter == nil || provider == providerFilter {
             try Task.checkCancellation()
             let providerStart = indexed.count
             var sourceCount = 0
@@ -212,6 +208,28 @@ actor ExternalSessionIndex {
         truncated = limited
         unavailable = failures
         parsedSources = parsed
+        currentRoots = roots
+    }
+
+    func reference(for id: ExternalConversationID) -> ExternalConversationReference? {
+        guard let record = records.first(where: { $0.id == id }),
+              let root = currentRoots?.storageRoot(for: id.provider) else { return nil }
+        let reference = ExternalConversationReference(id: id, directory: record.directory, storageRoot: root.path)
+        return reference.isValid ? reference : nil
+    }
+
+    func verify(_ reference: ExternalConversationReference, roots: ExternalSessionRoots) throws -> Bool {
+        let previous = (cache, records, truncated, unavailable, parsedSources, currentRoots)
+        defer {
+            cache = previous.0
+            records = previous.1
+            truncated = previous.2
+            unavailable = previous.3
+            parsedSources = previous.4
+            currentRoots = previous.5
+        }
+        try refresh(roots: roots, only: reference.id.provider)
+        return self.reference(for: reference.id) == reference
     }
 
     func page(provider: AgentProvider? = nil, project: String? = nil, query: String = "",
@@ -225,9 +243,20 @@ actor ExternalSessionIndex {
         }
         let start = min(max(0, offset), filtered.count)
         let end = min(filtered.count, start + min(max(1, limit), 100))
-        return ExternalSessionPage(sessions: Array(filtered[start..<end]), total: filtered.count,
+        let page = Array(filtered[start..<end])
+        let directories = Set(page.map(\.directory)).filter {
+            var folder: ObjCBool = false
+            return FileManager.default.fileExists(atPath: $0, isDirectory: &folder) && folder.boolValue
+        }
+        let references: [ExternalConversationID: ExternalConversationReference] = Dictionary(uniqueKeysWithValues: page.compactMap { item in
+            guard let root = currentRoots?.storageRoot(for: item.id.provider) else { return nil }
+            let ref = ExternalConversationReference(id: item.id, directory: item.directory, storageRoot: root.path)
+            return ref.isValid ? (item.id, ref) : nil
+        })
+        return ExternalSessionPage(sessions: page, total: filtered.count,
                                    nextOffset: end < filtered.count ? end : nil,
-                                   truncated: truncated, unavailableProviders: unavailable)
+                                   truncated: truncated, unavailableProviders: unavailable,
+                                   availableDirectories: Set(directories), references: references)
     }
 
     private func files(in root: URL, ext: String, depth: Int, limited: inout Bool,

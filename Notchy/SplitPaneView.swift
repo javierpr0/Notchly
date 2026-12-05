@@ -270,13 +270,22 @@ struct SplitPaneView: View {
     var body: some View {
         switch node {
         case .pane(let paneId, let workingDirectory):
-            TerminalSessionView(
-                sessionId: paneId,
-                workingDirectory: workingDirectory,
-                launchClaude: launchClaude,
-                generation: generation,
-                customCommand: customCommand
-            )
+            Group {
+                if let session = sessionStore.activeSession,
+                   session.requiresConversationResume(paneId),
+                   let reference = session.conversationRefs[paneId] {
+                    ConversationResumePlaceholder(paneId: paneId, reference: reference, sessionStore: sessionStore)
+                } else {
+                    TerminalSessionView(
+                        sessionId: paneId,
+                        workingDirectory: workingDirectory,
+                        launchClaude: launchClaude,
+                        generation: generation,
+                        customCommand: customCommand,
+                        conversation: sessionStore.activeSession?.conversationRefs[paneId]
+                    )
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 if focusedPaneId == paneId {
                     PaneControlsView(paneId: paneId, sessionStore: sessionStore)

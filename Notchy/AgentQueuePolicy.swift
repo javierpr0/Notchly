@@ -214,6 +214,7 @@ nonisolated struct AgentLaunchEnvironment {
 nonisolated enum TerminalLaunchRequest: Equatable, Sendable {
     case managed(ManagedAgentLaunch)
     case provider(AgentProvider, arguments: [String])
+    case conversation(ExternalConversationReference)
 
     static func parse(_ command: String) -> Self? {
         if let managed = ManagedAgentLaunch.parse(command) { return .managed(managed) }
@@ -230,6 +231,7 @@ nonisolated enum TerminalLaunchRequest: Equatable, Sendable {
         switch self {
         case .managed(let request): return request.kind == .claude ? .claude : .openCode
         case .provider(let provider, _): return provider
+        case .conversation(let reference): return reference.id.provider
         }
     }
 
@@ -237,6 +239,7 @@ nonisolated enum TerminalLaunchRequest: Equatable, Sendable {
         switch self {
         case .managed(let request): return request.arguments
         case .provider(_, let arguments): return arguments
+        case .conversation(let reference): return reference.id.resumeArguments ?? []
         }
     }
 }
@@ -292,6 +295,15 @@ nonisolated struct ResolvedTerminalLaunch {
                                                         extraEnvironment: extraEnvironment, loginEnvironment: loginEnvironment)
             return Self(executable: launch.executable, arguments: request.arguments,
                         environment: launch.environment, managed: launch)
+        case .conversation(let reference):
+            guard reference.isValid, reference.directory == directory,
+                  let args = reference.id.resumeArguments else { throw AgentLaunchError.unavailable }
+            let environment = try AgentLaunchEnvironment.resolve(shell: shell, directory: directory, loginEnvironment: loginEnvironment)
+            let executable = try environment.executable(named: reference.id.provider.executableName)
+            guard !AgentProcessProbe.isShell(executable) else { throw AgentLaunchError.unavailable }
+            var variables = environment.variables
+            for (key, value) in reference.storageEnvironment { variables[key] = value }
+            return Self(executable: executable, arguments: args, environment: AgentLaunchEnvironment(variables: variables).exported, managed: nil)
         case .provider(let provider, _):
             let environment = try AgentLaunchEnvironment.resolve(shell: shell, directory: directory,
                                                                 extraEnvironment: extraEnvironment, loginEnvironment: loginEnvironment)

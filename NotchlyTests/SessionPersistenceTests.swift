@@ -52,6 +52,29 @@ final class SessionPersistenceTests: XCTestCase {
         XCTAssertEqual(loaded?.activeSessionId, activeId)
     }
 
+    func testConversationRecoveryRequiresExplicitResumeAndCancelsQueuedPrompts() throws {
+        var session = TerminalSession(projectName: "fixture", workingDirectory: "/original", started: true)
+        let pane = session.focusedPaneId
+        let ref = ExternalConversationReference(id: .init(provider: .codex, sessionID: "external_1"), directory: "/original", storageRoot: "/profile")
+        _ = session.taskQueue.enqueue("must not replay", forPane: pane)
+        session.authorizeConversation(ref, paneId: pane)
+        XCTAssertFalse(session.requiresConversationResume(pane))
+        XCTAssertEqual(session.taskQueue.pendingCount, 0)
+        // Even a queued prompt left by a previous writer must not survive recovery.
+        _ = session.taskQueue.enqueue("old prompt", forPane: pane)
+        try SessionPersistence.save([PersistedSession(from: session)], activeSessionId: session.id, to: fileURL)
+        let restored = TerminalSession(persisted: try XCTUnwrap(SessionPersistence.load(from: fileURL)?.sessions.first))
+        XCTAssertEqual(restored.conversationRefs[pane], ref)
+        XCTAssertTrue(restored.requiresConversationResume(pane))
+        XCTAssertTrue(restored.authorizedConversationPanes.isEmpty)
+        XCTAssertEqual(restored.taskQueue.pendingCount, 0)
+        XCTAssertNil(restored.taskQueue.runningTask)
+        XCTAssertTrue(ref.sameConversation(as: .init(id: ref.id, directory: "/later", storageRoot: ref.storageRoot)))
+        XCTAssertFalse(ref.sameConversation(as: .init(id: ref.id, directory: ref.directory, storageRoot: "/other")))
+        let legacy = TerminalSession(persisted: sampleSessions()[0])
+        XCTAssertFalse(legacy.requiresConversationResume(legacy.focusedPaneId))
+    }
+
     /// A stale pointer (session closed elsewhere) must not leave the store
     /// pointing at nothing — fall back to the first session instead.
     func testUnknownActivePointerFallsBackToFirstSession() throws {

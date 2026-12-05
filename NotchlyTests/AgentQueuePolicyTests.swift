@@ -116,6 +116,34 @@ final class AgentQueuePolicyTests: XCTestCase {
         }
     }
 
+    func testExplicitConversationResumeUsesValidatedArgvAndPinnedStorage() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let shell = root.appendingPathComponent("environment-shell")
+        try Data("#!/bin/sh\nexec /bin/sh -c \"$4\"\n".utf8).write(to: shell)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: shell.path)
+        for (provider, flag, key) in [(AgentProvider.claude, "--resume", "CLAUDE_CONFIG_DIR"),
+                                      (.codex, "resume", "CODEX_HOME"), (.openCode, "--session", "XDG_DATA_HOME"),
+                                      (.hermes, "--resume", "HERMES_HOME")] {
+            let cli = root.appendingPathComponent(provider.executableName)
+            try Data("#!/bin/sh\nprintf '%s' \"$*\"\n".utf8).write(to: cli)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+            let reference = ExternalConversationReference(id: .init(provider: provider, sessionID: "session_1"),
+                                                          directory: root.path, storageRoot: root.appendingPathComponent("profile space").path)
+            let launch = try ResolvedTerminalLaunch.resolve(.conversation(reference), shell: shell.path, directory: root.path,
+                extraEnvironment: [key: "/untrusted"], loginEnvironment: ["PATH": root.path + ":/usr/bin:/bin", key: "/other"])
+            XCTAssertEqual(launch.arguments, [flag, "session_1"])
+            XCTAssertTrue(launch.environment.contains(key + "=" + reference.storageRoot))
+            XCTAssertNil(launch.managed)
+            let result = try ProcessRunner.run(executable: URL(fileURLWithPath: launch.executable), arguments: launch.arguments, directory: root)
+            XCTAssertEqual(result.output, flag + " session_1")
+            XCTAssertThrowsError(try ResolvedTerminalLaunch.resolve(.conversation(reference), shell: shell.path, directory: "/wrong"))
+        }
+        let invalid = ExternalConversationReference(id: .init(provider: .codex, sessionID: "--flag"), directory: root.path, storageRoot: root.path)
+        XCTAssertThrowsError(try ResolvedTerminalLaunch.resolve(.conversation(invalid), shell: shell.path, directory: root.path))
+    }
+
     func testManagedCommandsRejectShellSyntaxAndUnrecognizedOptions() {
         for command in ["claude; touch file", "claude && sh", "sh", "claude --print", "opencode run", "$(claude)", "claude --resume abc"] {
             XCTAssertNil(ManagedAgentLaunch.parse(command), command)

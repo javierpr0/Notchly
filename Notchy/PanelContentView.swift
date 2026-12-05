@@ -65,6 +65,7 @@ struct PanelContentView: View {
     var onToggleExpand: (() -> Void)?
     @State private var showRestoreConfirmation = false
     @State private var showAgentMenu = false
+    @State private var showConversations = false
     @State private var selectedProvider: AgentProvider = .claude
     @State private var availableProviders: Set<AgentProvider>?
     @State private var modelCatalog: [AgentProvider: [AgentModelCatalogEntry]] = [:]
@@ -115,7 +116,7 @@ struct PanelContentView: View {
 
     private var anyDialogVisible: Bool {
         showRestoreConfirmation || showAgentMenu || showTaskQueue || showSettings
-            || showPrivacySettings || sessionStore.showCommandPalette || sessionStore.filePreview != nil
+            || showPrivacySettings || showConversations || sessionStore.showCommandPalette || sessionStore.filePreview != nil
     }
 
     private var foregroundOpacity: Double {
@@ -436,6 +437,10 @@ struct PanelContentView: View {
             sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
         }
         .sheet(isPresented: $showPrivacySettings) { PrivacyControlsView(sessionStore: sessionStore) }
+        .sheet(isPresented: $showConversations) { ExternalConversationView(sessionStore: sessionStore) }
+        .onChange(of: showConversations) {
+            sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
+        }
         .onChange(of: showPrivacySettings) {
             sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
         }
@@ -729,6 +734,11 @@ struct PanelContentView: View {
             }
             .disabled(availableProviders.map { !$0.contains(selectedProvider) } ?? false)
             Divider()
+            agentMenuItem(title: L10n.shared.conversations, subtitle: L10n.shared.conversationResume,
+                          icon: "clock.arrow.circlepath", color: .secondary) {
+                showAgentMenu = false
+                showConversations = true
+            }
             agentMenuItem(title: L10n.shared.newTerminal, subtitle: L10n.shared.newShellDescription,
                            icon: "terminal.fill", color: .secondary) {
                 showAgentMenu = false

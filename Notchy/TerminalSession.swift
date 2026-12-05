@@ -251,6 +251,26 @@ nonisolated struct TerminalSession: Identifiable, Sendable {
     var focusedPaneId: UUID
     var paneStatuses: [UUID: TerminalStatus] = [:]
     var paneOwners: [UUID: TerminalOwner] = [:]
+    var conversationRefs: [UUID: ExternalConversationReference] = [:]
+    var authorizedConversationPanes: Set<UUID> = []
+
+    func requiresConversationResume(_ paneId: UUID) -> Bool {
+        conversationRefs[paneId] != nil && !authorizedConversationPanes.contains(paneId)
+    }
+
+    mutating func authorizeConversation(_ reference: ExternalConversationReference, paneId: UUID) {
+        guard reference.isValid, splitRoot.containsPane(paneId) else { return }
+        conversationRefs[paneId] = reference
+        authorizedConversationPanes.insert(paneId)
+        splitRoot = splitRoot.updatingWorkingDirectory(paneId, to: reference.directory)
+        taskQueue.cancelTasks(forPane: paneId)
+    }
+
+    mutating func forgetConversation(_ paneId: UUID) {
+        conversationRefs.removeValue(forKey: paneId)
+        authorizedConversationPanes.remove(paneId)
+    }
+
     var paneWorkingStartedAt: [UUID: Date] = [:]
     /// Ordered prompts delivered to this session's focused agent pane.
     var taskQueue = AgentTaskQueue()
@@ -402,6 +422,9 @@ nonisolated struct TerminalSession: Identifiable, Sendable {
             self.splitRoot = .pane(id: paneId, workingDirectory: persisted.workingDirectory)
             self.focusedPaneId = paneId
         }
+        let panes = Set(splitRoot.allPaneIds)
+        conversationRefs = (persisted.conversationRefs ?? [:]).filter { panes.contains($0.key) }
+        for paneId in conversationRefs.keys { taskQueue.cancelTasks(forPane: paneId) }
     }
 }
 
@@ -422,12 +445,13 @@ nonisolated struct PersistedSession: Codable, Sendable {
     let createdAt: Date?
     let taskQueue: AgentTaskQueue?
     let lastCompletedSummary: String?
+    let conversationRefs: [UUID: ExternalConversationReference]?
 
     init(id: UUID, projectName: String, projectPath: String?, workingDirectory: String,
          splitRoot: SplitNode?, focusedPaneId: UUID?, isSleeping: Bool?,
          notificationsMuted: Bool?, customCommand: String?, worktreeBranch: String?,
          worktreeRepoRoot: String?, createdAt: Date?, taskQueue: AgentTaskQueue? = nil,
-         lastCompletedSummary: String? = nil) {
+         lastCompletedSummary: String? = nil, conversationRefs: [UUID: ExternalConversationReference]? = nil) {
         self.id = id
         self.projectName = projectName
         self.projectPath = projectPath
@@ -442,6 +466,7 @@ nonisolated struct PersistedSession: Codable, Sendable {
         self.createdAt = createdAt
         self.taskQueue = taskQueue
         self.lastCompletedSummary = lastCompletedSummary
+        self.conversationRefs = conversationRefs
     }
 }
 
@@ -459,7 +484,8 @@ extension PersistedSession {
             worktreeRepoRoot: s.worktreeRepoRoot,
             createdAt: s.createdAt,
             taskQueue: s.taskQueue,
-            lastCompletedSummary: s.lastCompletedSummary
+            lastCompletedSummary: s.lastCompletedSummary,
+            conversationRefs: s.conversationRefs.isEmpty ? nil : s.conversationRefs
         )
     }
 }

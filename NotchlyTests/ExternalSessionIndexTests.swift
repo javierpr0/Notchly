@@ -141,6 +141,31 @@ final class ExternalSessionIndexTests: XCTestCase {
         XCTAssertEqual(item.title, "Updated")
     }
 
+    func testResumeReferenceRevalidatesSourceAndRoot() async throws {
+        let home = try fixture()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let roots = ExternalSessionRoots(home: home)
+        let project = home.appendingPathComponent("project")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let record = roots.claude.appendingPathComponent("projects/one/s.jsonl")
+        try write("{\"type\":\"user\",\"sessionId\":\"session_1\",\"cwd\":\"\(project.path)\"}", to: record)
+        let index = ExternalSessionIndex()
+        try await index.refresh(roots: roots)
+        let page = await index.page()
+        XCTAssertTrue(page.availableDirectories.contains(project.path))
+        let id = ExternalConversationID(provider: .claude, sessionID: "session_1")
+        let candidate = await index.reference(for: id)
+        let ref = try XCTUnwrap(candidate)
+        let accepted = try await index.verify(ref, roots: roots)
+        XCTAssertTrue(accepted)
+        let wrong = ExternalConversationReference(id: id, directory: ref.directory, storageRoot: "/wrong")
+        let rejected = try await index.verify(wrong, roots: roots)
+        XCTAssertFalse(rejected)
+        try FileManager.default.removeItem(at: record)
+        let vanished = try await index.verify(ref, roots: roots)
+        XCTAssertFalse(vanished)
+    }
+
     func testCancelledRefreshDoesNotPublishPartialIndex() async throws {
         let home = try fixture()
         defer { try? FileManager.default.removeItem(at: home) }

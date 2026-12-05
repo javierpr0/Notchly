@@ -1299,7 +1299,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
     /// foreground spawn that just happened for CPU and main-thread time.
     private static let warmFillDelay: TimeInterval = 0.25
 
-    func terminal(for sessionId: UUID, workingDirectory: String, launchClaude: Bool = true, customCommand: String? = nil, config: ProjectConfig?) -> LocalProcessTerminalView {
+    func terminal(for sessionId: UUID, workingDirectory: String, launchClaude: Bool = true, customCommand: String? = nil, config: ProjectConfig?, conversation: ExternalConversationReference? = nil) -> LocalProcessTerminalView {
         if let existing = terminals[sessionId] {
             return existing
         }
@@ -1308,7 +1308,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         defer { Self.signposter.endInterval("OpenTerminal", openState) }
 
         let command = customCommand ?? config?.command
-        let explicitRequest = agentOverrides[sessionId] ?? command.flatMap(TerminalLaunchRequest.parse)
+        let explicitRequest = conversation.map(TerminalLaunchRequest.conversation) ?? agentOverrides[sessionId] ?? command.flatMap(TerminalLaunchRequest.parse)
         if explicitRequest == nil, !launchClaude, config?.shell == nil,
            let warm = claimWarmTerminal(for: sessionId, workingDirectory: workingDirectory,
                                         customCommand: customCommand,
@@ -1358,8 +1358,13 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
                                               currentDirectory: workingDirectory)
                         terminal.updateAgentQueueState()
                     case .failure:
-                        terminal.revealAfterFailedSpawn(message: "Agent could not start. Check its installation and reopen this tab.")
-                        terminal.updateAgentQueueState()
+                        if conversation != nil {
+                            self.destroyTerminal(for: sessionId, forgetAgent: true)
+                            SessionStore.shared.conversationProcessTerminated(sessionId, error: L10n.shared.conversationUnavailable)
+                        } else {
+                            terminal.revealAfterFailedSpawn(message: "Agent could not start. Check its installation and reopen this tab.")
+                            terminal.updateAgentQueueState()
+                        }
                     }
                 } else {
                     terminal.startProcess(executable: shell, args: ["--login"],
@@ -1591,6 +1596,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         Task { @MainActor in
             guard self.terminals[paneId] == nil else { return }
             SessionStore.shared.terminalDidExit(paneId)
+            SessionStore.shared.conversationProcessTerminated(paneId)
         }
     }
 

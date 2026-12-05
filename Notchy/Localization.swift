@@ -98,6 +98,21 @@ final class L10n {
     var agentDefault: String { isSpanish ? "Predeterminado" : "Provider default" }
     var agentInvalidPreferences: String { isSpanish ? "Modelo o esfuerzo no válido" : "Invalid model or effort" }
     var agentModelNewOnly: String { isSpanish ? "Solo sesiones nuevas. El CLI valida disponibilidad." : "New sessions only. The CLI validates availability." }
+    var conversations: String { isSpanish ? "Conversaciones locales" : "Local conversations" }
+    var conversationPrivacy: String { isSpanish ? "Lectura local de metadatos. La caché se borra al cerrar esta vista." : "Local metadata only. The cache is cleared when this view closes." }
+    var conversationSearch: String { isSpanish ? "Buscar título o proyecto" : "Search title or project" }
+    var conversationAllProviders: String { isSpanish ? "Todos los agentes" : "All agents" }
+    var conversationCurrentProject: String { isSpanish ? "Solo proyecto actual" : "Current project only" }
+    var conversationRefresh: String { isSpanish ? "Actualizar" : "Refresh" }
+    var conversationClear: String { isSpanish ? "Limpiar caché" : "Clear cache" }
+    var conversationUnavailable: String { isSpanish ? "No se pudo verificar la conversación en su fuente original." : "The conversation could not be verified in its original source." }
+    var conversationMissingDirectory: String { isSpanish ? "El directorio original ya no está disponible." : "The original directory is no longer available." }
+    var conversationResume: String { isSpanish ? "Reanudar conversación" : "Resume conversation" }
+    var conversationPending: String { isSpanish ? "La conversación no está ejecutándose. Reanúdala explícitamente." : "The conversation is not running. Resume it explicitly." }
+    var conversationLimited: String { isSpanish ? "Lectura limitada o alguna fuente no disponible." : "Scan limited or a source unavailable." }
+    var conversationEmpty: String { isSpanish ? "No hay conversaciones en esta búsqueda." : "No conversations match this search." }
+    var conversationPrevious: String { isSpanish ? "Anterior" : "Previous" }
+    var conversationNext: String { isSpanish ? "Siguiente" : "Next" }
     var agentProvider: String { isSpanish ? "Agente" : "Agent" }
     var agentInstalled: String { isSpanish ? "CLI disponible" : "CLI available" }
     var agentNotInstalled: String { isSpanish ? "CLI no encontrado" : "CLI not found" }

@@ -159,6 +159,8 @@ class SessionStore {
     private var completionTransitionTasks: [UUID: Task<Void, Never>] = [:]
 
     private let sessionFiles = SessionFileStore()
+    let externalSessions = ExternalSessionIndex()
+    var conversationErrors: [UUID: String] = [:]
     private var isRestoringSessions = true
 
     init() {
@@ -337,6 +339,12 @@ class SessionStore {
               sessions[currentIndex].focusedPaneId == paneId,
               TerminalManager.shared.canReplaceWithAgent(paneId) else { return }
         TerminalManager.shared.setAgent(request, for: paneId)
+        if sessions[currentIndex].conversationRefs[paneId] != nil {
+            sessions[currentIndex].taskQueue.cancelTasks(forPane: paneId)
+            sessions[currentIndex].forgetConversation(paneId)
+            conversationErrors.removeValue(forKey: paneId)
+            persistSessions()
+        }
         sessions[currentIndex].generation += 1
     }
 
@@ -529,6 +537,66 @@ class SessionStore {
         )
         sessions.append(session)
         activeSessionId = session.id
+        persistSessions()
+    }
+
+    func resumeExternalConversation(_ reference: ExternalConversationReference) async -> String? {
+        guard reference.isValid, !Task.isCancelled, !isTerminating, !isRestoringSessions else { return L10n.shared.conversationUnavailable }
+        // If this exact local conversation already owns a live or starting pane, focus it.
+        if let existing = sessions.first(where: { session in
+            session.conversationRefs.contains { $0.value.sameConversation(as: reference) && session.authorizedConversationPanes.contains($0.key) }
+        }), let pane = existing.conversationRefs.first(where: {
+            $0.value.sameConversation(as: reference) && existing.authorizedConversationPanes.contains($0.key)
+        })?.key {
+            selectSession(existing.id)
+            focusPane(pane)
+            return nil
+        }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let environment = ProcessInfo.processInfo.environment
+        let roots = await Task.detached(priority: .utility) {
+            ExternalSessionRoots(home: home, environment: environment)
+        }.value
+        do {
+            guard try await externalSessions.verify(reference, roots: roots) else { return L10n.shared.conversationUnavailable }
+        } catch { return L10n.shared.conversationUnavailable }
+        let accessible = await Task.detached(priority: .utility) {
+            var directory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: reference.directory, isDirectory: &directory) && directory.boolValue
+        }.value
+        guard !Task.isCancelled, !isTerminating else { return L10n.shared.conversationUnavailable }
+        guard accessible else { return L10n.shared.conversationMissingDirectory }
+
+        // Recheck after I/O so two simultaneous resume requests cannot start two PTYs.
+        if let index = sessions.firstIndex(where: { $0.conversationRefs.values.contains(where: { $0.sameConversation(as: reference) }) }),
+           let pane = sessions[index].conversationRefs.first(where: { $0.value.sameConversation(as: reference) })?.key {
+            let id = sessions[index].id
+            if !sessions[index].authorizedConversationPanes.contains(pane) {
+                TerminalManager.shared.destroyTerminal(for: pane, forgetAgent: true)
+                conversationErrors.removeValue(forKey: pane)
+                sessions[index].authorizeConversation(reference, paneId: pane)
+                sessions[index].generation += 1
+            }
+            selectSession(id)
+            focusPane(pane)
+        } else {
+            let project = ShellSafety.sanitizeForDisplay((reference.directory as NSString).lastPathComponent)
+            var session = TerminalSession(projectName: project.isEmpty ? reference.id.provider.displayName : project,
+                                          projectPath: reference.directory, workingDirectory: reference.directory, started: true)
+            session.authorizeConversation(reference, paneId: session.focusedPaneId)
+            sessions.append(session)
+            selectSession(session.id)
+        }
+        persistSessions()
+        return nil
+    }
+
+    func conversationProcessTerminated(_ paneId: UUID, error: String? = nil) {
+        guard let index = sessionIndex(forPane: paneId), sessions[index].conversationRefs[paneId] != nil else { return }
+        conversationErrors[paneId] = error
+        sessions[index].authorizedConversationPanes.remove(paneId)
+        sessions[index].taskQueue.cancelTasks(forPane: paneId)
+        sessions[index].generation += 1
         persistSessions()
     }
 
@@ -967,6 +1035,7 @@ class SessionStore {
         for paneId in sessions[index].splitRoot.allPaneIds {
             TerminalManager.shared.destroyTerminal(for: paneId)
         }
+        sessions[index].authorizedConversationPanes.removeAll()
         sessions[index].paneStatuses.removeAll()
         sessions[index].paneOwners.removeAll()
         sessions[index].paneWorkingStartedAt.removeAll()
@@ -993,6 +1062,7 @@ class SessionStore {
         for paneId in sessions[index].splitRoot.allPaneIds {
             TerminalManager.shared.destroyTerminal(for: paneId)
         }
+        sessions[index].authorizedConversationPanes.removeAll()
         sessions[index].paneStatuses.removeAll()
         sessions[index].paneOwners.removeAll()
         sessions[index].paneWorkingStartedAt.removeAll()
@@ -1093,6 +1163,7 @@ class SessionStore {
         if let session = sessions.first(where: { $0.id == id }) {
             for paneId in session.splitRoot.allPaneIds {
                 TerminalManager.shared.destroyTerminal(for: paneId, forgetAgent: true)
+                conversationErrors.removeValue(forKey: paneId)
                 SessionHistoryManager.shared.deleteHistory(for: paneId)
             }
         }
@@ -1141,6 +1212,8 @@ class SessionStore {
         sessions[index].taskQueue.cancelTasks(forPane: paneId)
         TerminalManager.shared.destroyTerminal(for: paneId, forgetAgent: true)
         sessions[index].clearPaneActivity(paneId)
+        sessions[index].forgetConversation(paneId)
+        conversationErrors.removeValue(forKey: paneId)
         sessions[index].splitRoot = newRoot
         sessions[index].focusedPaneId = newRoot.allPaneIds.first ?? sessions[index].focusedPaneId
         startNextQueuedTaskIfPossible(for: sessions[index].id)

@@ -127,6 +127,32 @@ final class L10n {
     var quotaClaudeHint: String { isSpanish ? "Claude: abre /usage en su terminal o exporta el statusline oficial. No se accede a tokens." : "Claude: open /usage in its terminal or export the official statusline. No tokens are accessed." }
     var quotaOpenCodeHint: String { isSpanish ? "OpenCode Go: usa la clave local solo para la consulta oficial de Go." : "OpenCode Go: uses the local key only for the official Go usage request." }
     var quotaCodexHint: String { isSpanish ? "Codex: consulta su App Server local sin abrir hilos ni enviar prompts." : "Codex: reads its local App Server without opening threads or sending prompts." }
+    var resourceInventory: String { isSpanish ? "Skills y plugins" : "Skills and plugins" }
+    var resourceInventoryHint: String { isSpanish ? "Inventario local bajo demanda, sin ejecutar recursos." : "On-demand local inventory, without running resources." }
+    var resourceEmpty: String { isSpanish ? "No se encontraron recursos" : "No resources found" }
+    var resourceAll: String { isSpanish ? "Todos" : "All" }
+    func resourceState(_ state: AgentResource.State) -> String {
+        switch state {
+        case .available: return isSpanish ? "Disponible" : "Available"
+        case .shadowed: return isSpanish ? "Duplicado" : "Duplicate"
+        case .enabled: return isSpanish ? "Habilitado" : "Enabled"
+        case .disabled: return isSpanish ? "Deshabilitado" : "Disabled"
+        case .configured: return isSpanish ? "Configurado" : "Configured"
+        case .unavailable: return isSpanish ? "No disponible" : "Unavailable"
+        }
+    }
+    func resourceScope(_ scope: String) -> String {
+        guard isSpanish else { return scope }
+        switch scope {
+        case "project": return "proyecto"
+        case "user": return "usuario"
+        case "managed": return "administrado"
+        case "custom": return "personalizado"
+        case "configured": return "configurado"
+        case "system": return "sistema"
+        default: return scope
+        }
+    }
     var gitReview: String { isSpanish ? "Cambios Git" : "Git changes" }
     var gitReviewHint: String { isSpanish ? "Working tree, solo lectura. No se atribuye al agente." : "Read-only working tree, not attributed to an agent." }
     var gitReviewEmpty: String { isSpanish ? "Sin cambios visibles" : "No visible changes" }

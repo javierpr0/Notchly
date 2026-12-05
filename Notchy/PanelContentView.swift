@@ -66,6 +66,8 @@ struct PanelContentView: View {
     @State private var showRestoreConfirmation = false
     @State private var showAgentMenu = false
     @State private var showConversations = false
+    @State private var showResources = false
+    @State private var resourceDirectory = ""
     @State private var showGitReview = false
     @State private var gitReviewDirectory = ""
     @State private var selectedProvider: AgentProvider = .claude
@@ -118,7 +120,7 @@ struct PanelContentView: View {
 
     private var anyDialogVisible: Bool {
         showRestoreConfirmation || showAgentMenu || showTaskQueue || showSettings
-            || showPrivacySettings || showConversations || showGitReview || sessionStore.showAttentionCenter || sessionStore.showQuotaCenter || sessionStore.showCommandPalette || sessionStore.filePreview != nil
+            || showPrivacySettings || showConversations || showGitReview || showResources || sessionStore.showAttentionCenter || sessionStore.showQuotaCenter || sessionStore.showCommandPalette || sessionStore.filePreview != nil
     }
 
     private var foregroundOpacity: Double {
@@ -444,6 +446,12 @@ struct PanelContentView: View {
         }
         .sheet(isPresented: $showPrivacySettings) { PrivacyControlsView(sessionStore: sessionStore) }
         .sheet(isPresented: $showConversations) { ExternalConversationView(sessionStore: sessionStore) }
+        .sheet(isPresented: $showResources) {
+            AgentResourceInventoryView(directory: resourceDirectory, initialProvider: selectedProvider)
+        }
+        .onChange(of: showResources) {
+            sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
+        }
         .sheet(isPresented: $showGitReview) {
             GitReviewView(directory: gitReviewDirectory)
         }
@@ -758,6 +766,13 @@ struct PanelContentView: View {
                 gitReviewDirectory = session.projectPath ?? session.workingDirectory
                 showAgentMenu = false
                 showGitReview = true
+            }.disabled(sessionStore.activeSession == nil)
+            agentMenuItem(title: L10n.shared.resourceInventory, subtitle: L10n.shared.resourceInventoryHint,
+                          icon: "puzzlepiece.extension", color: .secondary) {
+                guard let session = sessionStore.activeSession else { return }
+                resourceDirectory = session.projectPath ?? session.workingDirectory
+                showAgentMenu = false
+                showResources = true
             }.disabled(sessionStore.activeSession == nil)
             agentMenuItem(title: L10n.shared.quotaCenter, subtitle: L10n.shared.quotaCenterHint,
                           icon: "gauge.with.dots", color: .secondary) {

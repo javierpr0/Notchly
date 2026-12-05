@@ -45,6 +45,7 @@
 		BF0000460000000000000046 /* ImageAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000450000000000000045 /* ImageAttachment.swift */; };
 		BF0000480000000000000048 /* LocalDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000470000000000000047 /* LocalDictation.swift */; };
 		BF00004A000000000000004A /* GitReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000490000000000000049 /* GitReview.swift */; };
+		BF00004C000000000000004C /* AgentResourceInventory.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF00004B000000000000004B /* AgentResourceInventory.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -86,6 +87,7 @@
 		BF0000450000000000000045 /* ImageAttachment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ImageAttachment.swift; path = Notchy/ImageAttachment.swift; sourceTree = SOURCE_ROOT; };
 		BF0000470000000000000047 /* LocalDictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalDictation.swift; path = Notchy/LocalDictation.swift; sourceTree = SOURCE_ROOT; };
 		BF0000490000000000000049 /* GitReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GitReview.swift; path = Notchy/GitReview.swift; sourceTree = SOURCE_ROOT; };
+		BF00004B000000000000004B /* AgentResourceInventory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AgentResourceInventory.swift; path = Notchy/AgentResourceInventory.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -184,6 +186,7 @@
 				BF0000450000000000000045 /* ImageAttachment.swift */,
 				BF0000470000000000000047 /* LocalDictation.swift */,
 				BF0000490000000000000049 /* GitReview.swift */,
+				BF00004B000000000000004B /* AgentResourceInventory.swift */,
 				BE0000100000000000000010 /* AgentQueuePolicy.swift */,
 			);
 			name = "Tested Sources";
@@ -334,6 +337,7 @@
 				BF0000460000000000000046 /* ImageAttachment.swift in Sources */,
 				BF0000480000000000000048 /* LocalDictation.swift in Sources */,
 				BF00004A000000000000004A /* GitReview.swift in Sources */,
+				BF00004C000000000000004C /* AgentResourceInventory.swift in Sources */,
 				BE00001F000000000000001F /* AgentQueuePolicy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

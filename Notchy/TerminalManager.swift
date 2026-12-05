@@ -17,9 +17,8 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     private var rightClickMonitor: Any?
     private var statusDebounceTimer: Timer?
     var isInitializing = false
-    private var dataReceivedCount = 0
+    private let initializationGate = TerminalInitializationGate()
     private var pendingRedrawFlush = false
-    private var initFailsafeTimer: Timer?
     let agentInstanceId = UUID()
     private(set) var managedAgentRequest: ManagedAgentLaunch?
     var resolvedAgentLaunch: ResolvedAgentLaunch?
@@ -79,7 +78,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         let completed = agentQueueChannel.observe(agentPromptSnapshot(), now: ProcessInfo.processInfo.systemUptime)
         if agentQueueChannel.phase == .ready && isInitializing {
             isInitializing = false
-            cancelInitFailsafe()
+            initializationGate.cancel()
             alphaValue = 1
             needsDisplay = true
         }
@@ -100,41 +99,21 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
                                                   phase: agentQueueChannel.phase, completed: completed)
     }
 
-    /// Hides the view and re-arms the init gate so the next `cd && clear`
-    /// sequence reveals it cleanly. Must reset `dataReceivedCount` too — a
-    /// warm terminal already pumped its login output past the reveal threshold,
-    /// so without this the claimed terminal reveals before its clear finishes
-    /// and flashes the previous shell's prompt/cwd.
+    /// Re-arm on warm claims so output from the previous shell does not
+    /// reveal the pane before its new directory and clear sequence.
     func beginInitialization() {
         alphaValue = 0
         isInitializing = true
-        dataReceivedCount = 0
-        initStartedAt = CFAbsoluteTimeGetCurrent()
-        armInitFailsafe()
-    }
-
-    /// Temporary instrumentation for the startup-latency investigation:
-    /// when the shell spawned, so the reveal path can report how long the
-    /// pane stayed invisible and how many chunks it took.
-    var initStartedAt: CFAbsoluteTime = 0
-
-    /// A shell that execs but produces fewer than four coalesced output
-    /// chunks (a bare prompt, a silent motd) would stay invisible forever:
-    /// the reveal gate only counts data. Two seconds is far beyond any real
-    /// init sequence, so firing means something went wrong — reveal anyway.
-    private func armInitFailsafe() {
-        initFailsafeTimer?.invalidate()
-        let timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: false) { [weak self] _ in
+        initializationGate.begin { [weak self] hadOutput in
             guard let self, self.isInitializing else { return }
-            self.revealAfterFailedSpawn(message: "Shell produced no output — revealing pane anyway.")
+            if hadOutput {
+                self.isInitializing = false
+                self.alphaValue = 1
+                self.setNeedsDisplay(self.bounds)
+            } else {
+                self.revealAfterFailedSpawn(message: "Shell produced no output; revealing pane anyway.")
+            }
         }
-        RunLoop.main.add(timer, forMode: .common)
-        initFailsafeTimer = timer
-    }
-
-    private func cancelInitFailsafe() {
-        initFailsafeTimer?.invalidate()
-        initFailsafeTimer = nil
     }
 
     /// Forces the reveal when the shell dies without ever producing output
@@ -142,10 +121,8 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     /// `dataReceived` would otherwise keep this pane invisible forever.
     /// Writes an inline notice so the blank pane explains itself.
     func revealAfterFailedSpawn(message: String) {
-        let sinceStart = (CFAbsoluteTimeGetCurrent() - initStartedAt) * 1000
-        NSLog("Notchly[perf]: REVEAL via FAILSAFE at %.0fms after only %d chunks", sinceStart, dataReceivedCount)
         isInitializing = false
-        cancelInitFailsafe()
+        initializationGate.cancel()
         Task { @MainActor in
             self.alphaValue = 1
             self.feed(text: "\r\n[Notchly] \(message)\r\n")
@@ -255,8 +232,6 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         statusDebounceTimer = nil
         autocompleteDebounceTimer?.invalidate()
         autocompleteDebounceTimer = nil
-        initFailsafeTimer?.invalidate()
-        initFailsafeTimer = nil
         if let monitor = keyMonitor {
             NSEvent.removeMonitor(monitor)
         }
@@ -506,20 +481,7 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
 
         // Reveal terminal after shell init + clear completes
         if isInitializing {
-            dataReceivedCount += 1
-            let sinceStart = (CFAbsoluteTimeGetCurrent() - initStartedAt) * 1000
-            NSLog("Notchly[perf]: chunk #%d at %.0fms (bytes=%d)", dataReceivedCount, sinceStart, slice.count)
-            if dataReceivedCount >= 4 {
-                isInitializing = false
-                cancelInitFailsafe()
-                NSLog("Notchly[perf]: REVEAL via chunk-gate at %.0fms", sinceStart)
-                Task { @MainActor in
-                    self.alphaValue = 1
-                    // Invalidations coalesced while alpha was 0 may have been
-                    // dropped — repaint everything on reveal.
-                    self.setNeedsDisplay(self.bounds)
-                }
-            }
+            initializationGate.receivedOutput(byteCount: slice.count)
             return
         }
 

@@ -1304,6 +1304,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
             return existing
         }
 
+        SessionStore.shared.capturePreviousOutput(for: sessionId)
         let openState = Self.signposter.beginInterval("OpenTerminal", id: Self.signposter.makeSignpostID())
         defer { Self.signposter.endInterval("OpenTerminal", openState) }
 
@@ -1694,6 +1695,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
     }
 
     func destroyTerminal(for paneId: UUID, forgetAgent: Bool = false) {
+        SessionStore.shared.clearPreviousOutput(for: paneId)
         SessionStore.shared.clearPaneNotification(paneId)
         if forgetAgent { agentOverrides.removeValue(forKey: paneId) }
         if let terminal = terminals.removeValue(forKey: paneId) as? ClickThroughTerminalView {

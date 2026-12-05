@@ -162,10 +162,58 @@ class SessionStore {
     let externalSessions = ExternalSessionIndex()
     var conversationErrors: [UUID: String] = [:]
     private var closedTabs = ClosedTabStack()
+    private var previousOutputCache = RecentOutputCache()
+    private var previousOutputTokens: [UUID: UUID] = [:]
+    private var previousOutputEpoch = PrivacyPreferences.shared.snapshot.historyEpoch
+    private var previousOutputObserver: NSObjectProtocol?
+
+    func previousOutput(for pane: UUID) -> String? {
+        let policy = PrivacyPreferences.shared.snapshot
+        guard policy.values.terminalOutput, !policy.isErasing, policy.historyEpoch == previousOutputEpoch else { return nil }
+        return previousOutputCache[pane]
+    }
+
+    func capturePreviousOutput(for pane: UUID) {
+        clearPreviousOutput(for: pane)
+        let policy = PrivacyPreferences.shared.snapshot
+        if policy.historyEpoch != previousOutputEpoch {
+            previousOutputEpoch = policy.historyEpoch
+            previousOutputTokens.removeAll()
+            previousOutputCache.clear()
+        }
+        guard policy.values.terminalOutput, !policy.isErasing else { return }
+        let token = UUID()
+        previousOutputTokens[pane] = token
+        SessionHistoryManager.shared.readRecentHistoryAsync(for: pane) { [weak self] result in
+            guard let self, self.previousOutputTokens[pane] == token,
+                  PrivacyPreferences.shared.snapshot.historyEpoch == policy.historyEpoch,
+                  PrivacyPreferences.shared.snapshot.values.terminalOutput,
+                  !PrivacyPreferences.shared.snapshot.isErasing else { return }
+            self.previousOutputTokens.removeValue(forKey: pane)
+            if case .success(let text) = result { self.previousOutputCache.set(text, for: pane) }
+        }
+    }
+
+    func clearPreviousOutput(for pane: UUID) {
+        previousOutputTokens.removeValue(forKey: pane)
+        previousOutputCache.remove(pane)
+    }
+
     var canReopenClosedTab: Bool { closedTabs.count > 0 }
     private var isRestoringSessions = true
 
     init() {
+        previousOutputObserver = NotificationCenter.default.addObserver(forName: .notchlyPrivacyChanged,
+                                                                        object: PrivacyPreferences.shared, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let epoch = PrivacyPreferences.shared.snapshot.historyEpoch
+                guard epoch != self.previousOutputEpoch else { return }
+                self.previousOutputEpoch = epoch
+                self.previousOutputTokens.removeAll()
+                self.previousOutputCache.clear()
+            }
+        }
         requestNotificationPermission()
         Task {
             await PrivacyPreferences.shared.initializeIfNeeded()

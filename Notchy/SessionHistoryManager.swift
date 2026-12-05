@@ -127,6 +127,44 @@ nonisolated final class SessionHistoryManager: @unchecked Sendable {
         }
     }
 
+    func readRecentHistoryAsync(for paneId: UUID, completion: @escaping (Result<String, Error>) -> Void) {
+        let policy = privacy.snapshot
+        guard policy.values.terminalOutput, !policy.isErasing else {
+            DispatchQueue.main.async { completion(.success("")) }
+            return
+        }
+        queue.async { [self] in
+            synchronizePrivacy()
+            guard privacy.snapshot.values.terminalOutput, !privacy.snapshot.isErasing,
+                  privacyEpoch == policy.historyEpoch else {
+                DispatchQueue.main.async { completion(.failure(CancellationError())) }
+                return
+            }
+            flushPending(for: paneId)
+            let result: Result<String, Error>
+            do {
+                let data = try BoundedFileIO.read(at: logPath(for: paneId), maxBytes: 64 * 1024, tail: true,
+                                                  discardLeadingLine: true, privateFile: true)
+                result = .success(Self.recentDisplayText(data))
+            } catch {
+                let nsError = error as NSError
+                result = nsError.domain == NSPOSIXErrorDomain && nsError.code == Int(ENOENT) ? .success("") : .failure(error)
+            }
+            DispatchQueue.main.async {
+                let current = self.privacy.snapshot
+                completion(current.historyEpoch == policy.historyEpoch && current.values.terminalOutput && !current.isErasing
+                           ? result : .failure(CancellationError()))
+            }
+        }
+    }
+
+    static func recentDisplayText(_ data: Data) -> String {
+        let bounded = BoundedFileIO.cleanTail(data, maxBytes: 64 * 1024)
+        return stripAnsi(String(decoding: bounded, as: UTF8.self))
+            .components(separatedBy: "\n").suffix(300)
+            .map(ShellSafety.sanitizeForDisplay).joined(separator: "\n")
+    }
+
     func deleteHistory(for sessionId: UUID) {
         queue.async { [self] in
             pendingWrites.removeValue(forKey: sessionId)?.timer.cancel()
@@ -216,5 +254,33 @@ nonisolated final class SessionHistoryManager: @unchecked Sendable {
         // Bare ESC sequences
         result = result.replacingOccurrences(of: "\\x1b[>=]", with: "", options: .regularExpression)
         return result
+    }
+}
+
+
+nonisolated struct RecentOutputCache: Sendable {
+    private var values: [UUID: String] = [:]
+    private var order: [UUID] = []
+    private let limit: Int
+
+    init(limit: Int = 16) { self.limit = max(1, min(limit, 16)) }
+    subscript(pane: UUID) -> String? { values[pane] }
+
+    mutating func set(_ text: String, for pane: UUID) {
+        remove(pane)
+        guard !text.isEmpty else { return }
+        values[pane] = text
+        order.append(pane)
+        while order.count > limit { remove(order[0]) }
+    }
+
+    mutating func remove(_ pane: UUID) {
+        values.removeValue(forKey: pane)
+        order.removeAll { $0 == pane }
+    }
+
+    mutating func clear() {
+        values.removeAll()
+        order.removeAll()
     }
 }

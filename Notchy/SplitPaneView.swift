@@ -195,9 +195,34 @@ struct PaneControlsView: View {
     let paneId: UUID
     @Bindable var sessionStore: SessionStore
     @State private var isHovering = false
+    @State private var showPreviousOutput = false
+    private var previousOutputOwner: String { "previous-output-" + paneId.uuidString }
 
     var body: some View {
         HStack(spacing: DS.Spacing.xxs) {
+            if sessionStore.previousOutput(for: paneId) != nil {
+                Button { showPreviousOutput = true } label: {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DS.Color.textSecondary)
+                        .frame(width: 20, height: 18)
+                }
+                .buttonStyle(.plain)
+                .help(L10n.shared.previousOutput)
+                .accessibilityLabel(L10n.shared.previousOutput)
+                .popover(isPresented: $showPreviousOutput) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(L10n.shared.previousOutput).font(.headline)
+                        Text(L10n.shared.previousOutputHint).font(.caption).foregroundStyle(.secondary)
+                        ScrollView {
+                            Text(sessionStore.previousOutput(for: paneId) ?? "")
+                                .font(.system(.caption, design: .monospaced))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }.padding(12).frame(width: 470, height: 300)
+                }
+            }
             controlButton(icon: .splitLeft, help: L10n.shared.splitRight + " (←)") {
                 sessionStore.splitFocusedPane(direction: .horizontal, placeNewBefore: true)
             }
@@ -230,6 +255,9 @@ struct PaneControlsView: View {
                       : AnyShapeStyle(DS.Color.bgElevated.opacity(0.78)))
         )
         .opacity(isHovering ? 1 : 0.5)
+        .onChange(of: showPreviousOutput) { sessionStore.setDialogVisible(showPreviousOutput, owner: previousOutputOwner) }
+        .onChange(of: sessionStore.previousOutput(for: paneId) == nil) { if sessionStore.previousOutput(for: paneId) == nil { showPreviousOutput = false } }
+        .onDisappear { sessionStore.setDialogVisible(false, owner: previousOutputOwner) }
         .onHover { hovering in
             withAnimation(DS.Motion.swift) { isHovering = hovering }
         }

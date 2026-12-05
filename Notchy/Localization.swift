@@ -98,6 +98,8 @@ final class L10n {
     var agentDefault: String { isSpanish ? "Predeterminado" : "Provider default" }
     var agentInvalidPreferences: String { isSpanish ? "Modelo o esfuerzo no válido" : "Invalid model or effort" }
     var agentModelNewOnly: String { isSpanish ? "Solo sesiones nuevas. El CLI valida disponibilidad." : "New sessions only. The CLI validates availability." }
+    var previousOutput: String { isSpanish ? "Salida anterior guardada" : "Previous saved output" }
+    var previousOutputHint: String { isSpanish ? "Copia de solo lectura anterior a esta terminal. No forma parte de la salida actual." : "Read-only copy from before this terminal. Not part of the live output." }
     var reopenClosedTab: String { isSpanish ? "Reabrir pestaña cerrada" : "Reopen closed tab" }
     var reopenClosedTabHint: String { isSpanish ? "Restaura el diseño, no los procesos ni la salida" : "Restores layout, not processes or output" }
     var conversations: String { isSpanish ? "Conversaciones locales" : "Local conversations" }

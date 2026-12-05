@@ -267,6 +267,7 @@ final class L10n {
 
     // MARK: - Notch pill (VoiceOver)
 
+    var statusUnknown: String { isSpanish ? "Estado del proceso desconocido" : "Process state unknown" }
     var statusIdle: String { isSpanish ? "Sin actividad" : "No activity" }
     var statusWorking: String { isSpanish ? "Claude trabajando" : "Claude working" }
     var statusWaitingForInput: String { isSpanish ? "Claude esperando tu entrada" : "Claude waiting for your input" }

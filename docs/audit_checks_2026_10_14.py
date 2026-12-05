@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix="notchly-audit-") as temporary:
     core.mkdir()
     sources = [ROOT / "Notchy" / name for name in (
         "SplitNode.swift", "TerminalSession.swift", "SessionPersistence.swift",
-        "ShellSafety.swift", "BoundedFileIO.swift", "AgentQueuePolicy.swift", "WorktreeManager.swift", "CheckpointManager.swift", "ProcessRunner.swift",
+        "ShellSafety.swift", "BoundedFileIO.swift", "AgentQueuePolicy.swift", "AgentLaunchPolicy.swift", "WorktreeManager.swift", "CheckpointManager.swift", "ProcessRunner.swift",
     )]
     print(run_swift(core, sources, r'''
 import Foundation

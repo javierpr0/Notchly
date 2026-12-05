@@ -114,7 +114,7 @@ class SessionStore {
         switch session.terminalStatus {
         case .waitingForInput: return .systemRed
         case .working: return .systemYellow
-        case .sleeping: return .systemGray
+        case .sleeping, .unknown: return .systemGray
         case .idle, .interrupted, .taskCompleted: return .systemGreen
         }
     }
@@ -645,7 +645,16 @@ class SessionStore {
         unreadSessionIds.insert(sessionId)
     }
 
+    func updateTerminalOwner(_ paneId: UUID, owner: TerminalOwner) {
+        guard let index = sessionIndex(forPane: paneId), !sessions[index].isSleeping,
+              sessions[index].paneOwners[paneId] != owner else { return }
+        // A process replacement is not an agent completing its turn.
+        terminalDidExit(paneId)
+        sessions[index].paneOwners[paneId] = owner
+    }
+
     func terminalDidExit(_ paneId: UUID) {
+        clearPaneNotification(paneId)
         completionTransitionTasks.removeValue(forKey: paneId)?.cancel()
         paneCompletionInfo.removeValue(forKey: paneId)
         guard let index = sessionIndex(forPane: paneId) else { return }
@@ -957,6 +966,7 @@ class SessionStore {
             TerminalManager.shared.destroyTerminal(for: paneId)
         }
         sessions[index].paneStatuses.removeAll()
+        sessions[index].paneOwners.removeAll()
         sessions[index].paneWorkingStartedAt.removeAll()
         sessions[index].generation += 1
         updateSleepPrevention()
@@ -982,6 +992,7 @@ class SessionStore {
             TerminalManager.shared.destroyTerminal(for: paneId)
         }
         sessions[index].paneStatuses.removeAll()
+        sessions[index].paneOwners.removeAll()
         sessions[index].paneWorkingStartedAt.removeAll()
         sessions[index].isSleeping = true
         // hasStarted=false forces TerminalSessionView to re-spawn on next render.

@@ -9,6 +9,17 @@ func readyAgentEndpoint(paneId: UUID = UUID(), instanceId: UUID = UUID()) -> Age
 
 @MainActor
 final class AgentQueuePolicyTests: XCTestCase {
+    func testKernelArgumentsParserStopsBeforeEnvironmentAndRejectsTruncation() {
+        var count: Int32 = 2
+        var bytes = Data(bytes: &count, count: MemoryLayout<Int32>.size)
+        bytes.append(Data("/bin/node\0\0node\0script.js\0SECRET=value\0".utf8))
+        XCTAssertEqual(AgentProcessProbe.arguments(from: bytes), ["node", "script.js"])
+        XCTAssertNil(AgentProcessProbe.arguments(from: bytes.prefix(3)))
+        XCTAssertNil(AgentProcessProbe.arguments(from: bytes.prefix(18)))
+        XCTAssertEqual(AgentProcessProbe.owner(pid: -1, descriptor: -1, running: true), .unknown)
+        XCTAssertEqual(AgentProcessProbe.owner(pid: -1, descriptor: -1, running: false), .stopped)
+    }
+
     func testProcessActivityProtectsRunningAndUnknownProcesses() {
         let process = TerminalProcessIdentity(pid: 123, executable: "/bin/cat")
         XCTAssertEqual(process.label, "cat")

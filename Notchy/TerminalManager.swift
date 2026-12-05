@@ -18,6 +18,8 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     private var statusDebounceTimer: Timer?
     var isInitializing = false
     private let initializationGate = TerminalInitializationGate()
+    private var lastOwner: TerminalOwner = .stopped
+    private var lastTurnStatus: TerminalStatus = .idle
     private var pendingRedrawFlush = false
     let agentInstanceId = UUID()
     private(set) var managedAgentRequest: ManagedAgentLaunch?
@@ -390,8 +392,9 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         let safePaths = items.map { ShellSafety.stripControlCharacters($0.path) }
         // Both supported agent TUIs accept `@path` mentions; a bare shell
         // gets plain quoted paths instead.
-        if isAgentCLIOnScreen() {
-            let paths = safePaths.map { "@" + $0.replacingOccurrences(of: " ", with: "\\ ") }.joined(separator: " ")
+        if let provider = currentOwner().provider {
+            let prefix = provider == .hermes ? "@file:" : "@"
+            let paths = safePaths.map { prefix + $0.replacingOccurrences(of: " ", with: "\\ ") }.joined(separator: " ")
             send(txt: paths)
         } else {
             let paths = safePaths.map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(separator: " ")
@@ -400,11 +403,8 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         return true
     }
 
-    private func isAgentCLIOnScreen() -> Bool {
-        let terminal = getTerminal()
-        let startRow = max(0, terminal.rows - 5)
-        let rows = (startRow..<terminal.rows).map { readRow($0, in: terminal) }
-        return TerminalStatusClassifier.looksLikeAgentCLI(lines: rows)
+    private func currentOwner() -> TerminalOwner {
+        AgentProcessProbe.owner(pid: process.shellPid, descriptor: process.childfd, running: process.running)
     }
 
     /// Status detection only inspects content near the bottom of the buffer
@@ -520,10 +520,17 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
     private func evaluateStatus(for id: UUID) {
         updateAgentQueueState()
         guard let tailLines = extractTailLines(maxRows: Self.statusScanRows) else { return }
-        let reading = TerminalStatusClassifier.evaluate(tailLines: tailLines)
+        let owner = currentOwner()
+        if owner != lastOwner {
+            lastTurnStatus = owner.provider == nil ? .idle : .unknown
+            lastOwner = owner
+        }
+        let reading = TerminalStatusClassifier.evaluate(tailLines: tailLines, owner: owner, previous: lastTurnStatus)
+        lastTurnStatus = reading.status
 
         Task { @MainActor in
             guard TerminalManager.shared.terminals[id] === self else { return }
+            SessionStore.shared.updateTerminalOwner(id, owner: owner)
             SessionStore.shared.noteOutput(forPane: id)
             if let summary = reading.summary {
                 SessionStore.shared.paneCompletionInfo[id] = PaneCompletionInfo(summary: summary, hadError: reading.hadError)

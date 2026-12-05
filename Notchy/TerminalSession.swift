@@ -3,6 +3,7 @@ import Foundation
 nonisolated enum TerminalStatus: Equatable, Sendable {
     /// Default — no special activity detected
     case idle
+    case unknown
     /// Claude is working (status line matches token counter pattern)
     case working
     /// Claude is waiting for user input ("Esc to cancel")
@@ -249,6 +250,7 @@ nonisolated struct TerminalSession: Identifiable, Sendable {
     var splitRoot: SplitNode
     var focusedPaneId: UUID
     var paneStatuses: [UUID: TerminalStatus] = [:]
+    var paneOwners: [UUID: TerminalOwner] = [:]
     var paneWorkingStartedAt: [UUID: Date] = [:]
     /// Ordered prompts delivered to this session's focused agent pane.
     var taskQueue = AgentTaskQueue()
@@ -273,6 +275,7 @@ nonisolated struct TerminalSession: Identifiable, Sendable {
     var isWorktree: Bool { worktreeBranch != nil && worktreeRepoRoot != nil }
 
     mutating func clearPaneActivity(_ paneId: UUID) {
+        paneOwners.removeValue(forKey: paneId)
         paneStatuses.removeValue(forKey: paneId)
         paneWorkingStartedAt.removeValue(forKey: paneId)
     }
@@ -301,20 +304,22 @@ nonisolated struct TerminalSession: Identifiable, Sendable {
         for status in paneStatuses.values {
             let rank: Int
             switch status {
-            case .working: rank = 4
-            case .waitingForInput: rank = 3
+            case .working: rank = 5
+            case .waitingForInput: rank = 4
+            case .unknown: rank = 3
             case .taskCompleted: rank = 2
             case .interrupted: rank = 1
             case .idle, .sleeping: rank = 0
             }
             if rank > best {
                 best = rank
-                if rank == 4 { break }
+                if rank == 5 { break }
             }
         }
         switch best {
-        case 4: return .working
-        case 3: return .waitingForInput
+        case 5: return .working
+        case 4: return .waitingForInput
+        case 3: return .unknown
         case 2: return .taskCompleted
         case 1: return .interrupted
         default: return .idle

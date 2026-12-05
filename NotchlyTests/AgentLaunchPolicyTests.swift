@@ -1,6 +1,29 @@
 import XCTest
 
 final class AgentLaunchPolicyTests: XCTestCase {
+    func testProviderCatalogRecognizesExecutableNamesAndKiroArguments() {
+        for provider in AgentProvider.allCases {
+            XCTAssertEqual(AgentProvider.recognize(executable: "/fixture/bin/" + provider.executableName), provider)
+        }
+        XCTAssertEqual(AgentProvider.kiro.defaultArguments, ["chat"])
+        XCTAssertEqual(AgentProvider.codex.defaultArguments, [])
+        XCTAssertEqual(AgentProvider.recognize(executable: "/usr/local/bin/codex-aarch64-apple-darwin"), .codex)
+        XCTAssertEqual(AgentProvider.recognize(executable: "/fixture/.local/share/claude/versions/2.1.337"), .claude)
+        XCTAssertNil(AgentProvider.recognize(executable: "/fixture/other/versions/2.1.337"))
+        XCTAssertNil(AgentProvider.recognize(executable: "/usr/bin/cc"))
+    }
+
+    func testInterpreterDetectionUsesLauncherNotArbitraryArguments() {
+        XCTAssertEqual(AgentProvider.recognize(executable: "/bin/node", arguments: ["node", "/fixture/@openai/codex/bin/codex.js"]), .codex)
+        XCTAssertEqual(AgentProvider.recognize(executable: "/bin/node", arguments: ["node", "/fixture/@google/gemini-cli/dist/index.js"]), .gemini)
+        XCTAssertEqual(AgentProvider.recognize(executable: "/bin/Python", arguments: ["python", "-I", "-c", "from hermes_cli import main"]), .hermes)
+        XCTAssertEqual(AgentProvider.recognize(executable: "/bin/sh", arguments: ["sh", "/fixture/bin/gemini"]), .gemini)
+        XCTAssertNil(AgentProvider.recognize(executable: "/bin/sh", arguments: ["sh", "-c", "codex"]))
+        XCTAssertNil(AgentProvider.recognize(executable: "/bin/node", arguments: ["node", "some-script.js", "codex"]))
+        XCTAssertNil(AgentProvider.recognize(executable: "/bin/python", arguments: ["python", "unrelated.py", "-c", "hermes_cli"]))
+        XCTAssertNil(AgentProvider.recognize(executable: "/bin/python", arguments: ["-c", "hermes_cli"]))
+    }
+
     func testClaudeMdLaunchesClaude() {
         XCTAssertEqual(AgentLaunchPolicy.resolve(hasClaudeMd: true, hasAgentsMd: false), .claude)
         XCTAssertEqual(AgentLaunchPolicy.resolve(hasClaudeMd: true, hasAgentsMd: false).launchCommand, "claude")

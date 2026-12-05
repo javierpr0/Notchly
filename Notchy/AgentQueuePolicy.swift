@@ -240,6 +240,19 @@ nonisolated enum TerminalProcessActivity: Equatable, Sendable {
     }
 }
 
+nonisolated enum TerminalOwner: Equatable, Sendable {
+    case stopped
+    case shell
+    case agent(AgentProvider, TerminalProcessIdentity)
+    case other(TerminalProcessIdentity)
+    case unknown
+
+    var provider: AgentProvider? {
+        if case .agent(let provider, _) = self { return provider }
+        return nil
+    }
+}
+
 nonisolated struct TerminalStopTarget: Equatable, Sendable {
     let paneId: UUID
     let instanceId: UUID?
@@ -262,6 +275,60 @@ nonisolated enum AgentProcessProbe {
         var buffer = [CChar](repeating: 0, count: 4096)
         guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
         return TerminalProcessIdentity(pid: pid, executable: String(cString: buffer))
+    }
+
+    // KERN_PROCARGS2 is length-prefixed and contains environment entries
+    // after argv. Only parse the declared argument count, never the environment.
+    static func arguments(from data: Data) -> [String]? {
+        guard data.count >= MemoryLayout<Int32>.size else { return nil }
+        let count = data.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
+        guard count > 0, count <= 4096 else { return nil }
+        let bytes = Array(data)
+        var index = MemoryLayout<Int32>.size
+        guard let end = bytes[index...].firstIndex(of: 0) else { return nil }
+        index = end + 1
+        while index < bytes.count && bytes[index] == 0 { index += 1 }
+        var arguments: [String] = []
+        for _ in 0..<count {
+            guard index < bytes.count, let end = bytes[index...].firstIndex(of: 0) else { return nil }
+            guard let argument = String(bytes: bytes[index..<end], encoding: .utf8) else { return nil }
+            arguments.append(argument)
+            index = end + 1
+        }
+        return arguments
+    }
+
+    private static func processArguments(_ pid: pid_t) -> [String] {
+        var mib = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0, size <= 256 * 1024 else { return [] }
+        var data = Data(count: size)
+        let result = data.withUnsafeMutableBytes { sysctl(&mib, 3, $0.baseAddress, &size, nil, 0) }
+        guard result == 0, size <= data.count else { return [] }
+        return arguments(from: data.prefix(size)) ?? []
+    }
+
+    static func owner(pid: pid_t, descriptor: Int32, running: Bool) -> TerminalOwner {
+        guard running else { return .stopped }
+        guard pid > 0, descriptor >= 0, let foreground = identity(tcgetpgrp(descriptor)) else { return .unknown }
+        var candidate = foreground
+        // A CLI's transient child can become foreground. Inspect its bounded
+        // parent chain rather than mistaking the child's output for a new CLI.
+        for _ in 0..<8 {
+            let basename = candidate.label.lowercased()
+            let interpreter = ["node", "nodejs", "bun", "sh", "bash", "zsh"].contains(basename) || basename.hasPrefix("python")
+            if let provider = AgentProvider.recognize(executable: candidate.executable,
+                                                      arguments: interpreter ? processArguments(candidate.pid) : []) {
+                return .agent(provider, candidate)
+            }
+            if candidate.pid == pid { break }
+            var info = proc_bsdinfo()
+            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+            guard proc_pidinfo(candidate.pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
+                  let parent = identity(pid_t(info.pbi_ppid)), parent.pid != candidate.pid else { break }
+            candidate = parent
+        }
+        return foreground.pid == pid && isShell(foreground.executable) ? .shell : .other(foreground)
     }
 
     static func activity(pid: pid_t, descriptor: Int32, running: Bool) -> TerminalProcessActivity {

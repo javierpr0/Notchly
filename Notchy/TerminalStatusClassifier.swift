@@ -69,6 +69,129 @@ enum TerminalStatusClassifier {
         )
     }
 
+    static func evaluate(tailLines: [String], owner: TerminalOwner, previous: TerminalStatus) -> Reading {
+        let status: TerminalStatus
+        switch owner {
+        case .unknown:
+            status = .unknown
+        case .stopped, .shell, .other:
+            return Reading(status: .idle, summary: nil, hadError: false)
+        case .agent(let provider, _):
+            let lines = tailLines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            switch provider {
+            case .claude, .codex:
+                status = classifyComposer(lines, provider: provider, previous: previous)
+            case .openCode:
+                status = classifyOpenCode(lines, previous: previous)
+            case .hermes:
+                status = classifyHermes(lines, previous: previous)
+            case .gemini, .kiro, .grok:
+                let (visible, full) = texts(fromTail: tailLines)
+                let generic = classify(visibleText: visible, fullText: full)
+                status = generic == .idle ? previous : generic
+            }
+        }
+        guard status == .idle else { return Reading(status: status, summary: nil, hadError: false) }
+        let (visible, _) = texts(fromTail: tailLines)
+        return Reading(status: status, summary: extractSummary(from: visible),
+                       hadError: detectError(in: tailLines.suffix(errorScanRows)))
+    }
+
+    private static var expressionCache: [String: NSRegularExpression] = [:]
+
+    private static func matches(_ text: String, _ pattern: String) -> Bool {
+        let expression: NSRegularExpression
+        if let cached = expressionCache[pattern] {
+            expression = cached
+        } else {
+            guard let compiled = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return false }
+            expressionCache[pattern] = compiled
+            expression = compiled
+        }
+        return expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
+    // Provider-specific screen adapters follow the Kestro classifier (MIT).
+    // A redraw without the current composer does not prove a turn ended.
+    private static func classifyComposer(_ lines: [String], provider: AgentProvider, previous: TerminalStatus) -> TerminalStatus {
+        let composer = lines.lastIndex {
+            matches($0, #"^[›❯>](?:\s|$)"#) && !matches($0, #"^[›❯>]\s*\d+\."#)
+        }
+        let footer = composer.map { Array(lines.dropFirst($0 + 1)) } ?? lines
+        let controls = footer.joined(separator: "\n")
+        if footer.contains(where: {
+            matches($0, #"^(?:enter to (?:confirm|select).*?[·|]\s*)?esc to cancel[. ]*$"#)
+                || matches($0, #"^press enter to confirm or esc to cancel$"#)
+                || matches($0, #"enter to submit answers?\s*\|\s*esc to interrupt$"#)
+        }) { return .waitingForInput }
+        let options = footer.contains { matches($0, #"^[›❯]\s*\d+\."#) }
+        if options && ["do you want to proceed", "do you want to make this edit", "allow this tool", "permission required"].contains(where: {
+            controls.lowercased().contains($0)
+        }) { return .waitingForInput }
+
+        let output = (composer.map { Array(lines.prefix($0)) } ?? lines).filter { !$0.contains(separator) }
+        let lastOutput = output.last ?? ""
+        if provider == .claude {
+            if hasTokenCounterLine(lastOutput)
+                || matches(lastOutput, #"^[·✢✳✶✻✽*] Waiting for [0-9]+ background agents? to finish\b"#) {
+                return .working
+            }
+        } else if hasOpenCodeSpinnerLine(lastOutput)
+            || matches(lastOutput, #"^• .+\besc to interrupt\)?(?:\s+·\s.*)?$"#) {
+            return .working
+        }
+        if footer.contains(where: { matches($0, #"^\(?esc to interrupt\b"#) }) { return .working }
+        if matches(lastOutput, #"^(?:[●⎿]\s*)?interrupted by user|^[·•] interrupted"#) { return .interrupted }
+        return composer == nil ? previous : .idle
+    }
+
+    private static func classifyOpenCode(_ lines: [String], previous: TerminalStatus) -> TerminalStatus {
+        for index in lines.indices.reversed() {
+            let line = lines[index].lowercased()
+            if hasOpenCodeQuestionFooter(line) || line == "permission required" || line == "┃ permission required"
+                || matches(line, #"⇆\s+select\s+enter\s+confirm"#) {
+                return .waitingForInput
+            }
+            if matches(line, #"\besc\s+(?:(?:again\s+)?to\s+)?interrupt\b"#)
+                || (index >= lines.count - 3 && matches(line, #"[■⬝▰▱]{4,}"#)) {
+                return .working
+            }
+            let next = index + 1 < lines.count ? lines[index + 1].lowercased() : ""
+            if matches(line + " " + next, #"ctrl\+p\b.*\bcommands\b"#)
+                || line.contains("esc exit shell mode") {
+                return .idle
+            }
+        }
+        if lines.joined(separator: "\n").contains("Allow once") && lines.joined(separator: "\n").contains("Reject") {
+            return .waitingForInput
+        }
+        if hasOpenCodeSpinnerLine(lines.joined(separator: "\n")) { return .working }
+        if lines.contains(where: { $0.hasPrefix("Ask anything") }) {
+            return lines.contains(where: { $0.contains("· interrupted") }) ? .interrupted : .idle
+        }
+        return previous
+    }
+
+    private static func classifyHermes(_ lines: [String], previous: TerminalStatus) -> TerminalStatus {
+        let footer = lines.suffix(6)
+        for line in footer.reversed() {
+            if matches(line, #"^☤\s+❯(?:\s|$)"#) { return .working }
+            if matches(line, #"^[⚠?✎]\s+❯(?:\s|$)"#) { return .waitingForInput }
+            if matches(line, #"^(?:\S+\s+)?❯(?:\s|$)(?!\s*(?:allow|deny|add to|show full|\d+\.))"#) {
+                return .idle
+            }
+        }
+        let modal = lines.suffix(20).joined(separator: "\n")
+        if matches(modal, #"\bdangerous command\b"#) && matches(modal, #"\ballow once\b[\s\S]*\bdeny\b"#) {
+            return .waitingForInput
+        }
+        if footer.contains(where: { matches($0, #"type 1/2/3,? or use ↑/↓ then enter|type your answer here and press enter"#) }) {
+            return .waitingForInput
+        }
+        if footer.contains(where: { matches($0, #"msg=interr(?:upt|umpir)\b.* /queue\b.* /steer\b"#) }) { return .working }
+        return previous
+    }
+
     /// Splits the scanned tail into the text above the prompt separator
     /// (`visible`) and the whole tail (`full`). "Esc to cancel" and
     /// "esc to interrupt" live inside the prompt box, below the separator,
@@ -193,33 +316,4 @@ enum TerminalStatusClassifier {
         return false
     }
 
-    /// True when the visible rows look like an active Claude Code session
-    /// rather than a bare shell prompt.
-    static func looksLikeClaudeCode(lines: [String]) -> Bool {
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.contains("\u{276F}") { return true }
-            if hasTokenCounterLine(trimmed) { return true }
-            if trimmed.contains("Esc to cancel") || trimmed.contains("esc to interrupt") { return true }
-        }
-        return false
-    }
-
-    /// Same idea for the opencode TUI: its idle editor placeholder and the
-    /// permission dialog only ever render while opencode owns the screen.
-    /// Dropped files use `@path` mentions in both TUIs.
-    static func looksLikeOpenCode(lines: [String]) -> Bool {
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("Ask anything") || trimmed.contains("Ask anything...") { return true }
-            if trimmed.contains("Permission required") { return true }
-            if hasOpenCodeSpinnerLine(trimmed) { return true }
-        }
-        return false
-    }
-
-    /// True when either supported agent CLI owns the pane.
-    static func looksLikeAgentCLI(lines: [String]) -> Bool {
-        looksLikeClaudeCode(lines: lines) || looksLikeOpenCode(lines: lines)
-    }
 }

@@ -278,6 +278,12 @@ struct SessionTab: View {
                     .font(.system(size: 7, weight: .medium))
                     .foregroundStyle(DS.Color.statusIdle.opacity(0.7))
                     .frame(width: 9, height: 9)
+            case .unknown:
+                Image(systemName: "questionmark.circle")
+                    .font(.system(size: 9))
+                    .foregroundStyle(DS.Color.statusIdle)
+                    .help(L10n.shared.statusUnknown)
+                    .accessibilityLabel(L10n.shared.statusUnknown)
             case .idle, .interrupted:
                 Circle()
                     .fill(hasUnread ? DS.Color.accent : DS.Color.statusIdle.opacity(0.6))

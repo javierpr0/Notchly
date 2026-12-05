@@ -23,6 +23,16 @@ import Darwin
 if CommandLine.arguments[1] == "packet" {
     let prompt = String(data: Data(base64Encoded: CommandLine.arguments[2])!, encoding: .utf8)!
     print(Data(AgentPromptPolicy.packet(for: prompt)!.utf8).base64EncodedString())
+} else if CommandLine.arguments[1] == "owner" {
+    let pid = Int32(CommandLine.arguments[2])!
+    let fd = Int32(CommandLine.arguments[3])!
+    switch AgentProcessProbe.owner(pid: pid, descriptor: fd, running: true) {
+    case .shell: print("shell")
+    case .agent(let provider, _): print(provider.rawValue)
+    case .other(let process): print(process.label)
+    case .unknown: print("unknown")
+    case .stopped: print("stopped")
+    }
 } else if CommandLine.arguments[1] == "activity" {
     let pid = Int32(CommandLine.arguments[2])!
     let fd = Int32(CommandLine.arguments[3])!
@@ -40,6 +50,7 @@ if CommandLine.arguments[1] == "packet" {
 ''')
         cls.probe = root / "probe"
         subprocess.run(["swiftc", str(ROOT / "Notchy/AgentQueuePolicy.swift"),
+                        str(ROOT / "Notchy/AgentLaunchPolicy.swift"),
                         str(ROOT / "Notchy/ShellSafety.swift"), str(ROOT / "Notchy/ProcessRunner.swift"),
                         str(main), "-o", str(cls.probe)], check=True, capture_output=True, timeout=60)
 
@@ -74,6 +85,78 @@ if CommandLine.arguments[1] == "packet" {
     def activity(self, pid, fd):
         return subprocess.check_output([str(self.probe), "activity", str(pid), str(fd)],
                                        pass_fds=(fd,), text=True, timeout=3).strip()
+
+    def test_kernel_owner_recognizes_real_foreground_without_screen_text(self):
+        pid, fd = self.native()
+        value = subprocess.check_output([str(self.probe), "owner", str(pid), str(fd)],
+                                        pass_fds=(fd,), text=True, timeout=3).strip()
+        self.assertEqual(value, "cat")
+        pid, fd = self.spawn("/bin/sh")
+        select.select([fd], [], [], 2)
+        value = subprocess.check_output([str(self.probe), "owner", str(pid), str(fd)],
+                                        pass_fds=(fd,), text=True, timeout=3).strip()
+        self.assertEqual(value, "shell")
+
+    def test_native_provider_identity_uses_actual_executable_path(self):
+        fixture = Path(self.folder.name) / "claude" / "versions" / "1.2.3"
+        fixture.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["/usr/bin/clang", "-x", "c", "-", "-o", str(fixture)],
+                       input="#include <unistd.h>\nint main(void) { char b; while (read(0, &b, 1) > 0) {} return 0; }",
+                       text=True, check=True, capture_output=True, timeout=30)
+        pid, fd = self.spawn(str(fixture))
+        deadline = time.monotonic() + 2
+        while True:
+            value = subprocess.check_output([str(self.probe), "owner", str(pid), str(fd)],
+                                            pass_fds=(fd,), text=True, timeout=3).strip()
+            if value == "claude":
+                break
+            if time.monotonic() > deadline:
+                self.fail(f"provider process was not recognized: {value}")
+            time.sleep(0.02)
+
+    def test_provider_identity_survives_child_taking_foreground(self):
+        fixture = Path(self.folder.name) / "claude"
+        source = r"""
+#include <unistd.h>
+#include <sys/wait.h>
+#include <signal.h>
+int main(void) {
+    int ready[2];
+    if (pipe(ready) != 0) return 1;
+    pid_t child = fork();
+    if (child < 0) return 2;
+    if (child == 0) {
+        close(ready[0]);
+        if (setpgid(0, 0) != 0) _exit(3);
+        write(ready[1], "x", 1);
+        close(ready[1]);
+        execl("/bin/cat", "cat", (char *)0);
+        _exit(4);
+    }
+    close(ready[1]);
+    char b;
+    if (read(ready[0], &b, 1) != 1) return 5;
+    close(ready[0]);
+    if (tcsetpgrp(0, child) != 0) return 6;
+    kill(child, SIGCONT);
+    waitpid(child, 0, 0);
+    return 0;
+}
+"""
+        # Separate location from the versioned-path fixture.
+        fixture = fixture / "native" / "claude"
+        fixture.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["/usr/bin/clang", "-x", "c", "-", "-o", str(fixture)],
+                       input=source, text=True, check=True, capture_output=True, timeout=30)
+        pid, fd = self.spawn(str(fixture))
+        deadline = time.monotonic() + 2
+        while self.activity(pid, fd) != "cat":
+            if time.monotonic() > deadline:
+                self.fail("fixture child did not take foreground")
+            time.sleep(0.02)
+        value = subprocess.check_output([str(self.probe), "owner", str(pid), str(fd)],
+                                        pass_fds=(fd,), text=True, timeout=3).strip()
+        self.assertEqual(value, "claude")
 
     def test_activity_recognizes_native_foreground_process_and_shell(self):
         pid, fd = self.native()

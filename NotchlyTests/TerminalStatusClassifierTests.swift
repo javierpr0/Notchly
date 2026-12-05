@@ -14,6 +14,45 @@ final class TerminalStatusClassifierTests: XCTestCase {
         [rule] + inner
     }
 
+    private func read(_ rows: [String], as provider: AgentProvider, previous: TerminalStatus = .unknown) -> TerminalStatus {
+        let owner = TerminalOwner.agent(provider, TerminalProcessIdentity(pid: 1, executable: "/fixture/" + provider.executableName))
+        return TerminalStatusClassifier.evaluate(tailLines: rows, owner: owner, previous: previous).status
+    }
+
+    func testShellAndUnknownOwnerDoNotTriggerAgentStatusFromScrollback() {
+        let rows = ["✻ Thinking…", "Esc to cancel"]
+        XCTAssertEqual(TerminalStatusClassifier.evaluate(tailLines: rows, owner: .shell, previous: .working).status, .idle)
+        XCTAssertEqual(TerminalStatusClassifier.evaluate(tailLines: rows, owner: .unknown, previous: .working).status, .unknown)
+        let program = TerminalOwner.other(TerminalProcessIdentity(pid: 2, executable: "/bin/cat"))
+        XCTAssertEqual(TerminalStatusClassifier.evaluate(tailLines: rows, owner: program, previous: .working).status, .idle)
+    }
+
+    func testClaudeCurrentComposerAndIncompleteRedraw() {
+        XCTAssertEqual(read(["✻ Thinking…", "❯ ", "Esc to cancel"], as: .claude), .waitingForInput)
+        XCTAssertEqual(read(["✻ Waiting for 2 background agents to finish", "❯ "], as: .claude), .working)
+        XCTAssertEqual(read(["partial output"], as: .claude, previous: .working), .working)
+        XCTAssertEqual(read(["✻ Thinking…", "● Done", "❯ "], as: .claude, previous: .working), .idle)
+        XCTAssertEqual(read(["● interrupted by user", "❯ "], as: .claude), .interrupted)
+    }
+
+    func testOpenCodeLatestFooterOverridesOldOutput() {
+        XCTAssertEqual(read(["Permission required", "old output", "ctrl+p", "commands"], as: .openCode), .idle)
+        XCTAssertEqual(read(["⠹ Thinking", "enter submit  esc dismiss"], as: .openCode), .waitingForInput)
+        XCTAssertEqual(read(["Ask anything...", "■⬝⬝⬝"], as: .openCode), .working)
+        XCTAssertEqual(read(["new partial frame"], as: .openCode, previous: .working), .working)
+    }
+
+    func testCodexAndHermesCurrentStateFixtures() {
+        XCTAssertEqual(read(["› ", "Press enter to confirm or esc to cancel"], as: .codex), .waitingForInput)
+        XCTAssertEqual(read(["• Working (5s · esc to interrupt)", "› "], as: .codex), .working)
+        XCTAssertEqual(read(["› "], as: .codex, previous: .working), .idle)
+        XCTAssertEqual(read(["☤ ❯ "], as: .hermes), .working)
+        XCTAssertEqual(read(["⚠ ❯ "], as: .hermes), .waitingForInput)
+        XCTAssertEqual(read(["? ❯ "], as: .hermes), .waitingForInput)
+        XCTAssertEqual(read(["❯ "], as: .hermes, previous: .working), .idle)
+        XCTAssertEqual(read(["partial repaint"], as: .hermes, previous: .working), .working)
+    }
+
     // MARK: - working
 
     func testSpinnerWithTokenCounterMeansWorking() {
@@ -185,15 +224,6 @@ final class TerminalStatusClassifierTests: XCTestCase {
         XCTAssertNil(reading.summary)
     }
 
-    // MARK: - Claude detection
-
-    func testClaudeIsDetectedFromItsPromptGlyphOrStatusLine() {
-        XCTAssertTrue(TerminalStatusClassifier.looksLikeClaudeCode(lines: ["\u{276F} "]))
-        XCTAssertTrue(TerminalStatusClassifier.looksLikeClaudeCode(lines: ["  ✻ Thinking… (1s)"]))
-        XCTAssertTrue(TerminalStatusClassifier.looksLikeClaudeCode(lines: ["  Esc to cancel"]))
-        XCTAssertFalse(TerminalStatusClassifier.looksLikeClaudeCode(lines: ["user@mac ~ %", "$ ls"]))
-    }
-
     // MARK: - opencode
 
     /// opencode paints its busy line as `<braille frame> <label>`; frames and
@@ -268,16 +298,4 @@ final class TerminalStatusClassifierTests: XCTestCase {
         XCTAssertEqual(reading.summary, "All tests pass.")
     }
 
-    func testOpenCodeIsDetectedFromPlaceholderOrDialog() {
-        XCTAssertTrue(TerminalStatusClassifier.looksLikeOpenCode(lines: ["Ask anything... \"tip\""]))
-        XCTAssertTrue(TerminalStatusClassifier.looksLikeOpenCode(lines: ["Permission required"]))
-        XCTAssertTrue(TerminalStatusClassifier.looksLikeOpenCode(lines: ["⠹ Thinking"]))
-        XCTAssertFalse(TerminalStatusClassifier.looksLikeOpenCode(lines: ["user@mac ~ %"]))
-    }
-
-    func testAgentCLIDetectionCoversBothTools() {
-        XCTAssertTrue(TerminalStatusClassifier.looksLikeAgentCLI(lines: ["\u{276F} "]))
-        XCTAssertTrue(TerminalStatusClassifier.looksLikeAgentCLI(lines: ["Ask anything... \"tip\""]))
-        XCTAssertFalse(TerminalStatusClassifier.looksLikeAgentCLI(lines: ["$ ls"]))
-    }
 }

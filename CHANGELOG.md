@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Multi-agent launch and process identity for seven providers, project agent preference, supported model and effort options.
+- Explicit local conversation discovery and exact-ID resumption for Claude, Codex, OpenCode and Hermes; closed tab layout recovery and bounded previous output.
+- Attention center, pane-specific review notifications, internal task progress and navigation to previous prompts.
+- Opt-in quota sources and bounded local usage statistics.
+- Shell suggestion navigation, improved terminal links and previews, native image paste for compatible agents and on-device dictation.
+- On-demand read-only Git changes and skill/plugin inventory.
+
+### Fixed
+- More conservative provider status classification and confirmation before destroying running terminals.
+- Mail address validation independent of Foundation URL normalization in macOS CI.
+
+### Security
+- Distribution requires Ticketero LLC Developer ID signatures, hardened runtime, secure timestamps and accepted notarization for the app and DMG.
+- Review actions do not submit prompts. Conversation, quota and resource reads are explicit, limited and scoped; microphone capture is opt-in.
+
 ## [0.33.1] - 2026-08-05
 
 ### Performance

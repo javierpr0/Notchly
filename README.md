@@ -1,29 +1,41 @@
 # Notchly
 
-A macOS menu bar app that puts Claude Code right in your MacBook's notch. Hover over the notch or click the menu bar icon to open a floating terminal panel with embedded sessions.
+A macOS menu bar app that puts your terminal and coding agents right in your MacBook's notch. Hover over the notch or click the menu bar icon to open a floating terminal panel with embedded sessions.
 
-Based on [Notchy](https://github.com/adamlyttleapps/notchy) by Adam Lyttle.
+Based on [Notchy](https://github.com/adamlyttleapps/notchy) by Adam Lyttle, with selected capabilities adapted from Kestro (MIT).
 
 [Leer en Español](#notchly-es)
 
 ## Features
 
 - **Notch integration** — hover over the MacBook notch to reveal the terminal panel
-- **Multi-session tabs** — run multiple Claude Code sessions side by side
+- **Multi-session tabs**: run terminal and coding agent sessions side by side
 - **Split panes** — split any terminal horizontally or vertically for side-by-side workflows
 - **Tab reordering** — drag tabs or use Cmd+Shift+Arrow to reorder
-- **Live status in the notch** — animated pill shows whether Claude is working, waiting, or done
-- **Git checkpoints** — Cmd+S to snapshot your project before Claude makes changes
-- **Git worktrees** — open a tab in an isolated worktree to run parallel Claude sessions on the same repo without conflicts
+- **Live status in the notch**: animated pill shows agents working, waiting, or done
+- **Git checkpoints**: Cmd+S to snapshot your project before an agent makes changes
+- **Git worktrees**: open a tab in an isolated worktree to run parallel sessions on the same repo without conflicts
 - **Terminal search** — Cmd+F to search through terminal output and scrollback
 - **Command palette** — Cmd+P to quickly run saved commands per directory
-- **Smart notifications** — macOS alerts with success/error detection when Claude finishes
+- **Smart notifications**: macOS alerts with supported agent completion and attention detection
 - **Terminal themes** — 10 built-in themes (Dracula, Nord, Tokyo Night, etc.)
 - **Auto-updates** — automatic update checks via Sparkle
 - **Bilingual** — English and Spanish UI
 - **Working directory persistence** — terminals remember where you were across restarts
 - **Centered resize** — panel grows equally from both sides, size persists across sessions
 - **Adjustable font size** — Cmd+/Cmd- to resize terminal text
+
+### Coding agent integrations
+
+- Launch Claude Code, Codex, OpenCode, Hermes, Gemini CLI, Kiro or Grok Build from the agent menu when installed. Choose the default project agent, model and effort where supported. Agent identity is tied to the actual foreground process.
+- Review waiting agents from the notch, attention center or macOS notification. Review opens the correct pane without sending input. Closing, sleeping or replacing a running process requires confirmation.
+- Open local conversations explicitly from Claude, Codex, OpenCode and Hermes; resume the exact conversation when its source and directory are available. Reopen closed tab layouts with Cmd+Shift+T. Previous captured output is displayed separately from the live shell.
+- Inspect internal task progress for identified Claude, Codex and OpenCode conversations, and navigate previous prompts without submitting new input. Persistent prompt queues remain limited to supported Claude and OpenCode sessions.
+- View opt-in provider quotas and local usage. [Quota sources and limitations](docs/quotas.md).
+- Use shell suggestion navigation, terminal links, image and text previews, and native clipboard image paste in compatible Claude/Codex sessions. [On-device dictation](docs/dictation-local.md) uses Apple speech assets, with explicit download and microphone controls.
+- Open read-only Git changes and the local skill/plugin inventory on demand. Inventory shows recognized metadata/configuration, not proof the CLI loaded a resource; it never installs or executes one.
+
+Agent availability, commands, models, quota sources and history formats depend on each provider's installed version and configuration. The automated verification uses synthetic local fixtures, not authenticated personal sessions.
 
 ## Installation
 
@@ -88,6 +100,7 @@ Preview, history and denied zsh imports can be retried manually after changing p
 | Cmd+1-9 | Jump to nth tab |
 | Cmd+Shift+Left/Right | Move tab left/right |
 | Cmd+T | New terminal session |
+| Cmd+Shift+T | Reopen closed tab layout |
 | Cmd+S | Save checkpoint |
 | Cmd+F | Search in terminal |
 | Cmd+P | Command palette |
@@ -109,19 +122,19 @@ Preview, history and denied zsh imports can be retried manually after changing p
 
 # Notchly (Español)
 
-Una app de barra de menu para macOS que pone Claude Code directamente en el notch de tu MacBook. Pasa el cursor sobre el notch o haz clic en el icono de la barra de menu para abrir un panel flotante con sesiones de terminal.
+Una app de barra de menu para macOS que pone tu terminal y tus agentes de código directamente en el notch de tu MacBook. Pasa el cursor sobre el notch o haz clic en el icono de la barra de menu para abrir un panel flotante con sesiones de terminal.
 
-Basado en [Notchy](https://github.com/adamlyttleapps/notchy) por Adam Lyttle.
+Basado en [Notchy](https://github.com/adamlyttleapps/notchy) por Adam Lyttle, con capacidades seleccionadas de Kestro (MIT).
 
 ## Funcionalidades
 
 - **Integracion con el notch** — pasa el cursor sobre el notch del MacBook para revelar el panel
-- **Pestanas multi-sesion** — ejecuta multiples sesiones de Claude Code en paralelo
+- **Pestañas multisesión**: ejecuta terminales y agentes de código en paralelo
 - **Paneles divididos** — divide cualquier terminal horizontal o verticalmente
 - **Reordenar pestanas** — arrastra pestanas o usa Cmd+Shift+Flecha
-- **Estado en vivo en el notch** — pastilla animada muestra si Claude esta trabajando, esperando o termino
-- **Puntos de control Git** — Cmd+S para hacer snapshot de tu proyecto antes de que Claude haga cambios
-- **Worktrees de Git** — abre una pestana en un worktree aislado para correr sesiones de Claude en paralelo sobre el mismo repo sin conflictos
+- **Estado en vivo en el notch**: pastilla animada muestra agentes trabajando, esperando o finalizados
+- **Puntos de control Git**: Cmd+S para guardar un snapshot antes de que un agente haga cambios
+- **Worktrees de Git**: abre una pestaña en un worktree aislado para ejecutar sesiones en paralelo sobre el mismo repo sin conflictos
 - **Busqueda en terminal** — Cmd+F para buscar en el output y scrollback
 - **Paleta de comandos** — Cmd+P para ejecutar comandos guardados por directorio
 - **Notificaciones inteligentes** — alertas de macOS con deteccion de exito/error
@@ -131,6 +144,18 @@ Basado en [Notchy](https://github.com/adamlyttleapps/notchy) por Adam Lyttle.
 - **Persistencia de directorio** — las terminales recuerdan donde estabas al reiniciar
 - **Redimensionado centrado** — el panel crece equitativamente desde ambos lados
 - **Tamano de fuente ajustable** — Cmd+/Cmd- para cambiar el tamano del texto
+
+### Integraciones de agentes de código
+
+- Inicia Claude Code, Codex, OpenCode, Hermes, Gemini CLI, Kiro o Grok Build desde el menú si están instalados. Elige agente predeterminado del proyecto, modelo y esfuerzo cuando sean compatibles. Se identifica el proceso real en primer plano.
+- Revisa agentes que requieren atención desde el notch, el centro de atención o una notificación de macOS. Se abre el pane correcto sin enviar input. Cerrar, dormir o reemplazar un proceso activo requiere confirmación.
+- Abre explícitamente conversaciones locales de Claude, Codex, OpenCode y Hermes y reanuda la conversación exacta cuando su fuente y directorio estén disponibles. Recupera layouts cerrados con Cmd+Shift+T. La salida anterior capturada permanece separada del shell activo.
+- Consulta progreso interno de conversaciones identificadas de Claude, Codex y OpenCode, y navega prompts previos sin enviar input. La cola persistente se mantiene limitada a sesiones compatibles de Claude y OpenCode.
+- Consulta cuotas por proveedor y consumo local de forma voluntaria. [Fuentes y límites de cuotas](docs/quotas.md).
+- Usa navegación de sugerencias del shell, enlaces, vistas previas de imágenes y texto, y pegado nativo de imágenes en sesiones compatibles de Claude/Codex. El [dictado local](docs/dictation-local.md) utiliza recursos de voz de Apple con controles explícitos de descarga y micrófono.
+- Abre cambios Git de solo lectura y un inventario local de skills y plugins bajo demanda. El inventario muestra metadata y configuración reconocidas, no certifica su carga por el CLI, y nunca instala ni ejecuta recursos.
+
+La disponibilidad de agentes, comandos, modelos, cuotas e historiales depende de la versión y configuración del proveedor. Las pruebas automatizadas utilizan fixtures locales sintéticos, no sesiones personales autenticadas.
 
 ## Instalacion
 
@@ -195,6 +220,7 @@ Preview, historial e importaciones de zsh denegadas se pueden reintentar manualm
 | Cmd+1-9 | Saltar a la pestana N |
 | Cmd+Shift+Izq/Der | Mover pestana |
 | Cmd+T | Nueva sesion de terminal |
+| Cmd+Shift+T | Recuperar layout de pestaña cerrada |
 | Cmd+S | Guardar punto de control |
 | Cmd+F | Buscar en terminal |
 | Cmd+P | Paleta de comandos |

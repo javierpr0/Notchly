@@ -18,7 +18,10 @@ nonisolated enum TerminalLinkPolicy {
                   components.user == nil, components.password == nil,
                   components.port.map({ (1...65535).contains($0) }) ?? true else { return nil }
         case "mailto":
-            guard components.host == nil, !components.path.isEmpty, components.path.contains("@"),
+            // Older Foundation versions can escape a raw mailto fragment into
+            // the recipient path before URLComponents sees it.
+            guard !text.contains("#"), components.host == nil, !components.path.isEmpty,
+                  components.path.contains("@"), !components.path.contains("#"),
                   !components.path.contains("/"), components.fragment == nil else { return nil }
         default:
             return nil

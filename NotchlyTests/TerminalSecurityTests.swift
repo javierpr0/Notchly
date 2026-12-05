@@ -22,7 +22,8 @@ final class TerminalSecurityTests: XCTestCase {
     func testWebAndMailLinksAllowUnicodeEncodedSpacesAndLocalDevServers() {
         for link in ["https://example.com", "HTTP://localhost:3000/a", "http://127.0.0.1:8080",
                      "http://[::1]:3000", "https://example.com/a%20b?q=€", "https://münich.example/path",
-                     "mailto:dev@example.com", "MAILTO:dev@example.com?subject=Hello%20world"] {
+                     "mailto:dev@example.com", "MAILTO:dev@example.com?subject=Hello%20world",
+                     "mailto:dev@example.com?subject=Issue%20%231"] {
             XCTAssertNotNil(TerminalLinkPolicy.url(from: link), link)
         }
     }
@@ -38,7 +39,8 @@ final class TerminalSecurityTests: XCTestCase {
     func testMalformedObfuscatedCredentialedAndOversizeLinksFailClosed() {
         for link in ["https:", "https:/example.com", "https:///", "https://user:password@example.com",
                      "https://trusted.example@evil.example", "https://example.com:0", "https://example.com:65536",
-                     "mailto:", "mailto://evil.example/recipient", "mailto:recipient", "mailto:dev@example.com#fragment",
+                     "mailto:", "mailto://evil.example/recipient", "mailto:recipient", "mailto:dev@example.com#fragment", "MAILTO:dev@example.com#",
+                     "mailto:dev@example.com%23fragment", "mailto:dev@example.com?subject=test#fragment",
                      " https://example.com", "https://example.com\n", "https://exa\tmple.com", "https://example.com/%0d%0a",
                      "https://example.com/%00", "https://example.com/%1b", "https://example.com/%ZZ", "%68ttps://example.com",
                      "https://example.com/\u{202e}evil", "https://example.com/" + String(repeating: "x", count: 16_384)] {

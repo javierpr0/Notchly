@@ -170,7 +170,7 @@ struct FilePreviewView: View {
 
 /// NSTextView-backed read-only text display, mirroring HistoryViewerPanel's
 /// configuration (find bar, incremental search, monospaced).
-private struct TextFileView: NSViewRepresentable {
+struct TextFileView: NSViewRepresentable {
     let text: String
     let highlightLine: Int?
     let highlightColumn: Int?

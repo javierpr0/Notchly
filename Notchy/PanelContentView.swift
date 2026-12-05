@@ -66,6 +66,8 @@ struct PanelContentView: View {
     @State private var showRestoreConfirmation = false
     @State private var showAgentMenu = false
     @State private var showConversations = false
+    @State private var showGitReview = false
+    @State private var gitReviewDirectory = ""
     @State private var selectedProvider: AgentProvider = .claude
     @State private var availableProviders: Set<AgentProvider>?
     @State private var modelCatalog: [AgentProvider: [AgentModelCatalogEntry]] = [:]
@@ -116,7 +118,7 @@ struct PanelContentView: View {
 
     private var anyDialogVisible: Bool {
         showRestoreConfirmation || showAgentMenu || showTaskQueue || showSettings
-            || showPrivacySettings || showConversations || sessionStore.showAttentionCenter || sessionStore.showQuotaCenter || sessionStore.showCommandPalette || sessionStore.filePreview != nil
+            || showPrivacySettings || showConversations || showGitReview || sessionStore.showAttentionCenter || sessionStore.showQuotaCenter || sessionStore.showCommandPalette || sessionStore.filePreview != nil
     }
 
     private var foregroundOpacity: Double {
@@ -442,6 +444,12 @@ struct PanelContentView: View {
         }
         .sheet(isPresented: $showPrivacySettings) { PrivacyControlsView(sessionStore: sessionStore) }
         .sheet(isPresented: $showConversations) { ExternalConversationView(sessionStore: sessionStore) }
+        .sheet(isPresented: $showGitReview) {
+            GitReviewView(directory: gitReviewDirectory)
+        }
+        .onChange(of: showGitReview) {
+            sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
+        }
         .sheet(isPresented: $sessionStore.showAttentionCenter, onDismiss: { sessionStore.closeAttentionCenter() }) {
             AgentAttentionView(sessionStore: sessionStore)
         }
@@ -744,6 +752,13 @@ struct PanelContentView: View {
             }
             .disabled(availableProviders.map { !$0.contains(selectedProvider) } ?? false)
             Divider()
+            agentMenuItem(title: L10n.shared.gitReview, subtitle: L10n.shared.gitReviewHint,
+                          icon: "arrow.triangle.branch", color: .secondary) {
+                guard let session = sessionStore.activeSession else { return }
+                gitReviewDirectory = session.projectPath ?? session.workingDirectory
+                showAgentMenu = false
+                showGitReview = true
+            }.disabled(sessionStore.activeSession == nil)
             agentMenuItem(title: L10n.shared.quotaCenter, subtitle: L10n.shared.quotaCenterHint,
                           icon: "gauge.with.dots", color: .secondary) {
                 showAgentMenu = false

@@ -127,6 +127,13 @@ final class L10n {
     var quotaClaudeHint: String { isSpanish ? "Claude: abre /usage en su terminal o exporta el statusline oficial. No se accede a tokens." : "Claude: open /usage in its terminal or export the official statusline. No tokens are accessed." }
     var quotaOpenCodeHint: String { isSpanish ? "OpenCode Go: usa la clave local solo para la consulta oficial de Go." : "OpenCode Go: uses the local key only for the official Go usage request." }
     var quotaCodexHint: String { isSpanish ? "Codex: consulta su App Server local sin abrir hilos ni enviar prompts." : "Codex: reads its local App Server without opening threads or sending prompts." }
+    var gitReview: String { isSpanish ? "Cambios Git" : "Git changes" }
+    var gitReviewHint: String { isSpanish ? "Working tree, solo lectura. No se atribuye al agente." : "Read-only working tree, not attributed to an agent." }
+    var gitReviewEmpty: String { isSpanish ? "Sin cambios visibles" : "No visible changes" }
+    var gitReviewUnavailable: String { isSpanish ? "Repositorio o diff no disponible, limitado o no seguro." : "Repository or diff unavailable, limited, or unsafe." }
+    var gitReviewStaged: String { isSpanish ? "Staged" : "Staged" }
+    var gitReviewUnstaged: String { isSpanish ? "Working tree" : "Working tree" }
+    var gitReviewFiles: String { isSpanish ? "archivos" : "files" }
     var dictation: String { isSpanish ? "Dictado local" : "Local dictation" }
     var dictationHint: String { isSpanish ? "Audio en memoria, reconocimiento en el Mac, inserción sin ejecutar." : "Audio in memory, on-device recognition, insertion without executing." }
     var dictationUnavailable: String { isSpanish ? "El reconocimiento local no está disponible en este dispositivo." : "On-device recognition is unavailable on this device." }

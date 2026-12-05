@@ -44,6 +44,7 @@
 		BF0000440000000000000044 /* LocalUsageIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000430000000000000043 /* LocalUsageIndex.swift */; };
 		BF0000460000000000000046 /* ImageAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000450000000000000045 /* ImageAttachment.swift */; };
 		BF0000480000000000000048 /* LocalDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000470000000000000047 /* LocalDictation.swift */; };
+		BF00004A000000000000004A /* GitReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0000490000000000000049 /* GitReview.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -84,6 +85,7 @@
 		BF0000430000000000000043 /* LocalUsageIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalUsageIndex.swift; path = Notchy/LocalUsageIndex.swift; sourceTree = SOURCE_ROOT; };
 		BF0000450000000000000045 /* ImageAttachment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ImageAttachment.swift; path = Notchy/ImageAttachment.swift; sourceTree = SOURCE_ROOT; };
 		BF0000470000000000000047 /* LocalDictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalDictation.swift; path = Notchy/LocalDictation.swift; sourceTree = SOURCE_ROOT; };
+		BF0000490000000000000049 /* GitReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GitReview.swift; path = Notchy/GitReview.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -181,6 +183,7 @@
 				BF0000430000000000000043 /* LocalUsageIndex.swift */,
 				BF0000450000000000000045 /* ImageAttachment.swift */,
 				BF0000470000000000000047 /* LocalDictation.swift */,
+				BF0000490000000000000049 /* GitReview.swift */,
 				BE0000100000000000000010 /* AgentQueuePolicy.swift */,
 			);
 			name = "Tested Sources";
@@ -330,6 +333,7 @@
 				BF0000440000000000000044 /* LocalUsageIndex.swift in Sources */,
 				BF0000460000000000000046 /* ImageAttachment.swift in Sources */,
 				BF0000480000000000000048 /* LocalDictation.swift in Sources */,
+				BF00004A000000000000004A /* GitReview.swift in Sources */,
 				BE00001F000000000000001F /* AgentQueuePolicy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -79,6 +79,7 @@ struct PanelContentView: View {
     @State private var availableMonoFonts: [String] = []
     @State private var isDropTargeted = false
     @State private var useGPURenderer = TerminalManager.shared.useGPURenderer
+    @AppStorage(ProjectAgentPreference.defaultsKey) private var preferredProjectAgent = "automatic"
     @AppStorage(AppDelegate.globalHotkeyEnabledKey) private var globalHotkeyEnabled = true
     /// Refreshed each time the settings popover opens; drives the inline
     /// Input Monitoring hint under the hotkey toggle.
@@ -654,6 +655,18 @@ struct PanelContentView: View {
     @ViewBuilder
     private var settingsMenuContent: some View {
         VStack(alignment: .leading, spacing: 0) {
+            Picker(L10n.shared.preferredProjectAgent, selection: $preferredProjectAgent) {
+                Text(L10n.shared.agentAutomatic).tag("automatic")
+                Text(L10n.shared.newShellDescription).tag("shell")
+                ForEach(AgentProvider.allCases, id: \.self) { provider in
+                    Text(provider.displayName).tag(provider.rawValue)
+                }
+            }
+            .font(.system(size: 11))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            Divider()
+
             Button(L10n.shared.privacyTitle) {
                 showPrivacySettings = true
                 showSettings = false

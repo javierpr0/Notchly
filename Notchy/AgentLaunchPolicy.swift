@@ -72,10 +72,35 @@ nonisolated enum AgentProvider: String, CaseIterable, Codable, Sendable {
     }
 }
 
+nonisolated enum ProjectAgentPreference: Equatable, Sendable {
+    static let defaultsKey = "preferredProjectAgent"
+    case automatic
+    case shell
+    case provider(AgentProvider)
+
+    init(storedValue: String?) {
+        switch storedValue {
+        case "shell": self = .shell
+        case .some(let value):
+            self = AgentProvider(rawValue: value).map(Self.provider) ?? .automatic
+        case nil: self = .automatic
+        }
+    }
+
+    func launchCommand(hasClaudeMd: Bool, hasAgentsMd: Bool) -> String? {
+        switch self {
+        case .automatic:
+            return AgentLaunchPolicy.resolve(hasClaudeMd: hasClaudeMd, hasAgentsMd: hasAgentsMd).launchCommand
+        case .shell: return nil
+        case .provider(let provider): return provider.launchCommand
+        }
+    }
+}
+
 /// Decides which agent CLI a spawned terminal should auto-launch based on
 /// the marker files present in the project directory. Pure so the launch
 /// matrix is unit-testable; `TerminalManager` owns the filesystem probes.
-enum AgentLaunchPolicy: Equatable {
+nonisolated enum AgentLaunchPolicy: Equatable {
     case claude
     case openCode
     case none

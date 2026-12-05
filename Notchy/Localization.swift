@@ -88,6 +88,8 @@ final class L10n {
     var queuePreparing: String { isSpanish ? "Preparando entrega…" : "Preparing delivery…" }
 
     var launchAgent: String { isSpanish ? "Iniciar agente" : "Launch agent" }
+    var preferredProjectAgent: String { isSpanish ? "Agente de proyecto" : "Project agent" }
+    var agentAutomatic: String { isSpanish ? "Automático" : "Automatic" }
     var agentProvider: String { isSpanish ? "Agente" : "Agent" }
     var agentInstalled: String { isSpanish ? "CLI disponible" : "CLI available" }
     var agentNotInstalled: String { isSpanish ? "CLI no encontrado" : "CLI not found" }

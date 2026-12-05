@@ -1328,13 +1328,14 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         terminal.beginInitialization()
         let shell = config?.shell ?? ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
         let extraEnvironment = config?.env
+        let preferredAgent = ProjectAgentPreference(storedValue: UserDefaults.standard.string(forKey: ProjectAgentPreference.defaultsKey))
         DispatchQueue.global(qos: .userInitiated).async {
             var request = explicitRequest
             if request == nil, command == nil, launchClaude {
-                let target = AgentLaunchPolicy.resolve(
+                let command = preferredAgent.launchCommand(
                     hasClaudeMd: FileManager.default.fileExists(atPath: (workingDirectory as NSString).appendingPathComponent("CLAUDE.md")),
                     hasAgentsMd: FileManager.default.fileExists(atPath: (workingDirectory as NSString).appendingPathComponent("AGENTS.md")))
-                request = target.launchCommand.flatMap(TerminalLaunchRequest.parse)
+                request = command.flatMap(TerminalLaunchRequest.parse)
             }
             let selectedRequest = request
             let resolved = selectedRequest.map { request in

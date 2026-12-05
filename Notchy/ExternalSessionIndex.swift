@@ -476,15 +476,36 @@ nonisolated enum ExternalSessionDatabase {
             let c = try columns(db, table: "sessions")
             guard Set(["id", "cwd", "title", "started_at", "last_activity_at", "ended_at", "source", "hidden", "archived", "parent_session_id", "end_reason"]).isSubset(of: c) else { throw Failure.schema }
             let messages = try columns(db, table: "messages")
-            let preview = Set(["session_id", "role", "content", "id"]).isSubset(of: messages)
-                ? "(SELECT substr(replace(replace(m.content,char(10),' '),char(13),' '),1,160) FROM messages m WHERE m.session_id=s.id AND m.role='user' ORDER BY m.id LIMIT 1)"
-                : "NULL"
-            return """
-                SELECT substr(s.id,1,129), substr(s.cwd,1,4097), substr(COALESCE(NULLIF(trim(s.title),''),\(preview),''),1,256),
-                CAST(COALESCE(s.last_activity_at,s.ended_at,s.started_at)*1000 AS INTEGER), COALESCE(s.archived,0)<>0
-                FROM sessions s WHERE s.source='cli' AND COALESCE(s.hidden,0)=0 AND s.cwd IS NOT NULL AND s.cwd<>''
+            let candidates = """
+                SELECT s.id,s.cwd,s.title,CAST(COALESCE(s.last_activity_at,s.ended_at,s.started_at)*1000 AS INTEGER) AS stamp,
+                COALESCE(s.archived,0)<>0 AS archived FROM sessions s
+                WHERE s.source='cli' AND COALESCE(s.hidden,0)=0 AND s.cwd IS NOT NULL AND s.cwd<>''
                 AND NOT EXISTS (SELECT 1 FROM sessions p WHERE p.id=s.parent_session_id AND p.end_reason='compression')
                 ORDER BY COALESCE(s.last_activity_at,s.ended_at,s.started_at) DESC, s.id ASC LIMIT \(limit)
+                """
+            let hasMessages = Set(["session_id", "role", "content", "id"]).isSubset(of: messages)
+            if hasMessages {
+                // Fetch fallback titles in one grouped pass for the bounded
+                // candidates, instead of a correlated message query per row.
+                return """
+                    WITH candidates AS (\(candidates)),
+                    first_user AS (
+                        SELECT m.session_id, MIN(m.id) AS message_id FROM messages m
+                        JOIN candidates c ON c.id=m.session_id
+                        WHERE m.role='user' AND NULLIF(trim(c.title),'') IS NULL GROUP BY m.session_id
+                    )
+                    SELECT substr(c.id,1,129),substr(c.cwd,1,4097),
+                    substr(COALESCE(NULLIF(trim(c.title),''),substr(replace(replace(m.content,char(10),' '),char(13),' '),1,160),''),1,256),
+                    c.stamp,c.archived FROM candidates c
+                    LEFT JOIN first_user f ON f.session_id=c.id
+                    LEFT JOIN messages m ON m.id=f.message_id AND m.session_id=f.session_id
+                    ORDER BY c.stamp DESC,c.id ASC
+                    """
+            }
+            return """
+                WITH candidates AS (\(candidates))
+                SELECT substr(id,1,129),substr(cwd,1,4097),substr(COALESCE(NULLIF(trim(title),''),''),1,256),
+                stamp,archived FROM candidates ORDER BY stamp DESC,id ASC
                 """
         default: throw Failure.schema
         }

@@ -66,6 +66,50 @@ final class ExternalSessionIndexTests: XCTestCase {
         XCTAssertTrue(result.unavailableProviders.isEmpty)
     }
 
+    func testHermesAndCodexGroupedReadsKeepConstantStatements() throws {
+        let home = try fixture()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let roots = ExternalSessionRoots(home: home)
+        let hermes = roots.hermes.appendingPathComponent("state.db")
+        let codex = roots.codex.appendingPathComponent("state_5.sqlite")
+        try database(hermes, statements: """
+            CREATE TABLE sessions(id TEXT PRIMARY KEY,cwd TEXT,title TEXT,started_at REAL,last_activity_at REAL,ended_at REAL,source TEXT,hidden INTEGER,archived INTEGER,parent_session_id TEXT,end_reason TEXT);
+            CREATE TABLE messages(id INTEGER PRIMARY KEY,session_id TEXT,role TEXT,content TEXT);
+            CREATE INDEX session_message ON messages(session_id,id);
+            INSERT INTO sessions VALUES('own','/project','',1,2,NULL,'cli',0,0,NULL,NULL);
+            INSERT INTO messages VALUES(1,'own','assistant','not a title');
+            INSERT INTO messages VALUES(2,'own','user','First message');
+            INSERT INTO messages VALUES(3,'own','user','Later message');
+            """)
+        try database(codex, statements: """
+            CREATE TABLE threads(id TEXT,cwd TEXT,title TEXT,updated_at INTEGER,archived INTEGER);
+            INSERT INTO threads VALUES('own','/project','Codex title',1,0);
+            """)
+        func read(_ path: URL, provider: AgentProvider) throws -> ([ExternalSessionMetadata], Int) {
+            var statements = 0
+            let result = try ExternalSessionDatabase.read(path, provider: provider, limit: 110, queryCount: { statements = $0 })
+            return (result.0, statements)
+        }
+        let original = try read(hermes, provider: .hermes)
+        let originalCodex = try read(codex, provider: .codex)
+        XCTAssertEqual(original.0.first?.title, "First message")
+        try database(hermes, statements: (1...100).map { i in
+            "INSERT INTO sessions VALUES('s\(i)','/project','',1,3,NULL,'cli',0,0,NULL,NULL); INSERT INTO messages VALUES(\(i+3),'s\(i)','user','Fixture \(i)');"
+        }.joined(separator: "\n"))
+        try database(codex, statements: (1...100).map { i in
+            "INSERT INTO threads VALUES('s\(i)','/project','Fixture \(i)',1,0);"
+        }.joined(separator: "\n"))
+        let expanded = try read(hermes, provider: .hermes)
+        let expandedCodex = try read(codex, provider: .codex)
+        XCTAssertEqual(expanded.0.count, 101)
+        XCTAssertEqual(expandedCodex.0.count, 101)
+        XCTAssertEqual(original.1, expanded.1)
+        XCTAssertEqual(originalCodex.1, expandedCodex.1)
+        XCTAssertTrue((1...6).contains(expanded.1))
+        XCTAssertTrue((1...6).contains(expandedCodex.1))
+        XCTAssertEqual(expanded.0.first { $0.id.sessionID == "own" }?.title, "First message")
+    }
+
     func testFallbackFilesCacheFiltersPaginationAndClear() async throws {
         let home = try fixture()
         defer { try? FileManager.default.removeItem(at: home) }

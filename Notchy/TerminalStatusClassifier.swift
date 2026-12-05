@@ -85,10 +85,10 @@ enum TerminalStatusClassifier {
                 status = classifyOpenCode(lines, previous: previous)
             case .hermes:
                 status = classifyHermes(lines, previous: previous)
-            case .gemini, .kiro, .grok:
-                let (visible, full) = texts(fromTail: tailLines)
-                let generic = classify(visibleText: visible, fullText: full)
-                status = generic == .idle ? previous : generic
+            case .gemini:
+                status = classifyGemini(lines, previous: previous)
+            case .kiro, .grok:
+                status = classifyGeneric(lines, previous: previous)
             }
         }
         guard status == .idle else { return Reading(status: status, summary: nil, hadError: false) }
@@ -190,6 +190,40 @@ enum TerminalStatusClassifier {
         }
         if footer.contains(where: { matches($0, #"msg=interr(?:upt|umpir)\b.* /queue\b.* /steer\b"#) }) { return .working }
         return previous
+    }
+
+    private static func classifyGemini(_ lines: [String], previous: TerminalStatus) -> TerminalStatus {
+        // Gemini 0.68.0's LoadingIndicator uses "esc to cancel, <timer>"
+        // for active streaming, unlike a permission dialog's cancel control.
+        let footer = lines.suffix(12)
+        for line in footer.reversed() {
+            if line.contains("Waiting for user confirmation") ||
+                matches(line, #"press enter to submit, esc to cancel"#) { return .waitingForInput }
+            if matches(line, #"\(esc to cancel,\s*[0-9].*\)"#) { return .working }
+        }
+        let joined = footer.joined(separator: "\n").lowercased()
+        if joined.contains("allow once") && (joined.contains("deny") || joined.contains("cancel") || joined.contains("reject")) {
+            return .waitingForInput
+        }
+        if footer.contains(where: { $0.contains("Type your message or @path/to/file") }) { return .idle }
+        return classifyGeneric(lines, previous: previous)
+    }
+
+    private static func classifyGeneric(_ lines: [String], previous: TerminalStatus) -> TerminalStatus {
+        // Kiro and Grok use the shared Kestro TUI heuristics. A known current
+        // composer is required to promote an incomplete repaint to idle.
+        let composer = lines.lastIndex { matches($0, #"^[›❯>](?:\s|$)"#) && !matches($0, #"^[›❯>]\s*\d+\."#) }
+        let footer = composer.map { Array(lines.dropFirst($0 + 1)) } ?? Array(lines.suffix(8))
+        let controls = footer.joined(separator: "\n").lowercased()
+        if ["permission required", "do you want to proceed", "do you want to make this edit", "allow this tool"].contains(where: {
+            controls.contains($0)
+        }) || footer.contains(where: { matches($0, #"^(?:.*[·|]\s*)?esc to cancel$"#) }) { return .waitingForInput }
+        if footer.contains(where: { matches($0, #"^\(?esc to interrupt\b"#) }) { return .working }
+        let output = (composer.map { Array(lines.prefix($0)) } ?? lines).filter { !$0.contains(separator) }
+        let last = output.last ?? ""
+        if hasTokenCounterLine(last) || hasOpenCodeSpinnerLine(last) { return .working }
+        if matches(last, #"^(?:interrupted by user|[·•] interrupted)"#) { return .interrupted }
+        return composer == nil ? previous : .idle
     }
 
     /// Splits the scanned tail into the text above the prompt separator

@@ -69,7 +69,7 @@ nonisolated enum AgentProvider: String, CaseIterable, Codable, Sendable {
             // Only a launcher script, never an unrelated command argument.
             if let script = arguments.dropFirst().first, !script.hasPrefix("-") {
                 let basename = (script as NSString).lastPathComponent.lowercased()
-                if script.hasSuffix("/@google/gemini-cli/dist/index.js") { return .gemini }
+                if script.hasSuffix("/@google/gemini-cli/dist/index.js") || script.hasSuffix("/@google/gemini-cli/bundle/gemini.js") { return .gemini }
                 if script.hasSuffix("/@openai/codex/bin/codex.js") { return .codex }
                 return allCases.first(where: { $0.executableName == basename })
             }

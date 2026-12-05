@@ -159,6 +159,30 @@ int main(void) {
                                         pass_fds=(fd,), text=True, timeout=3).strip()
         self.assertEqual(value, "claude")
 
+    def test_all_provider_processes_are_distinguished_in_parallel_ptys(self):
+        fixtures = Path(self.folder.name) / "provider-catalog"
+        fixtures.mkdir()
+        active = []
+        for executable, expected in [
+            ("claude", "claude"), ("codex", "codex"), ("opencode", "openCode"),
+            ("hermes", "hermes"), ("gemini", "gemini"), ("kiro-cli", "kiro"), ("grok", "grok")
+        ]:
+            fixture = fixtures / executable
+            subprocess.run(["/usr/bin/clang", "-x", "c", "-", "-o", str(fixture)],
+                           input="#include <unistd.h>\nint main(void) { char b; while (read(0, &b, 1) > 0) {} return 0; }",
+                           text=True, check=True, capture_output=True, timeout=30)
+            active.append((*self.spawn(str(fixture)), expected))
+        for pid, fd, expected in active:
+            deadline = time.monotonic() + 2
+            while True:
+                value = subprocess.check_output([str(self.probe), "owner", str(pid), str(fd)],
+                                                pass_fds=(fd,), text=True, timeout=3).strip()
+                if value == expected:
+                    break
+                if time.monotonic() > deadline:
+                    self.fail(f"expected {expected}, got {value}")
+                time.sleep(0.02)
+
     def test_activity_recognizes_native_foreground_process_and_shell(self):
         pid, fd = self.native()
         self.assertEqual(self.activity(pid, fd), "cat")

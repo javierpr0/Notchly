@@ -53,6 +53,22 @@ final class TerminalStatusClassifierTests: XCTestCase {
         XCTAssertEqual(read(["partial repaint"], as: .hermes, previous: .working), .working)
     }
 
+    func testGeminiLoadingTimerIsWorkingNotApprovalAndThenIdle() {
+        XCTAssertEqual(read(["⠹ Thinking... (esc to cancel, 12s)", "Type your message or @path/to/file"], as: .gemini), .working)
+        XCTAssertEqual(read(["⠏ Waiting for user confirmation...", "Allow once", "Cancel"], as: .gemini), .waitingForInput)
+        XCTAssertEqual(read(["Type your message or @path/to/file"], as: .gemini, previous: .working), .idle)
+        XCTAssertEqual(read(["partial output"], as: .gemini, previous: .working), .working)
+    }
+
+    func testSharedKiroAndGrokHeuristicsRequireCurrentFooterToFinish() {
+        for provider in [AgentProvider.kiro, .grok] {
+            XCTAssertEqual(read(["✻ Thinking…", "❯ "], as: provider), .working)
+            XCTAssertEqual(read(["❯ ", "Permission required"], as: provider), .waitingForInput)
+            XCTAssertEqual(read(["partial frame"], as: provider, previous: .working), .working)
+            XCTAssertEqual(read(["All done", "❯ "], as: provider, previous: .working), .idle)
+        }
+    }
+
     // MARK: - working
 
     func testSpinnerWithTokenCounterMeansWorking() {

@@ -16,6 +16,7 @@ final class AgentLaunchPolicyTests: XCTestCase {
     func testInterpreterDetectionUsesLauncherNotArbitraryArguments() {
         XCTAssertEqual(AgentProvider.recognize(executable: "/bin/node", arguments: ["node", "/fixture/@openai/codex/bin/codex.js"]), .codex)
         XCTAssertEqual(AgentProvider.recognize(executable: "/bin/node", arguments: ["node", "/fixture/@google/gemini-cli/dist/index.js"]), .gemini)
+        XCTAssertEqual(AgentProvider.recognize(executable: "/bin/node", arguments: ["node", "/fixture/@google/gemini-cli/bundle/gemini.js"]), .gemini)
         XCTAssertEqual(AgentProvider.recognize(executable: "/bin/Python", arguments: ["python", "-I", "-c", "from hermes_cli import main"]), .hermes)
         XCTAssertEqual(AgentProvider.recognize(executable: "/bin/sh", arguments: ["sh", "/fixture/bin/gemini"]), .gemini)
         XCTAssertNil(AgentProvider.recognize(executable: "/bin/sh", arguments: ["sh", "-c", "codex"]))

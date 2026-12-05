@@ -90,24 +90,36 @@ enum TerminalStatusClassifier {
     }
 
     static func classify(visibleText: String, fullText: String) -> TerminalStatus {
-        if hasTokenCounterLine(visibleText) || fullText.contains("esc to interrupt") {
+        let controls = fullText.components(separatedBy: "\n").map {
+            $0.trimmingCharacters(in: .whitespaces).lowercased()
+        }
+        let lastRule = controls.lastIndex { $0.contains(separator) }
+        let footer = lastRule.map { Array(controls.dropFirst($0 + 1)) } ?? controls
+        // A permission prompt can coexist with a frozen spinner.
+        if footer.contains(where: {
+            $0 == "esc to cancel" || $0.hasSuffix(" · esc to cancel") || $0.hasSuffix(" | esc to cancel")
+        }) {
+            return .waitingForInput
+        }
+        if footer.contains(where: { $0 == "permission required" || $0 == "┃ permission required" })
+            || (footer.joined(separator: "\n").contains("allow once") && footer.joined(separator: "\n").contains("reject"))
+            || hasOpenCodeQuestionFooter(footer.joined(separator: "\n")) {
+            return .waitingForInput
+        }
+        if hasTokenCounterLine(visibleText) || footer.contains(where: {
+            $0 == "(esc to interrupt)" || $0.hasPrefix("esc to interrupt")
+        }) {
             return .working
         }
-        if fullText.contains("Esc to cancel") { return .waitingForInput }
-        // opencode TUI markers (v1.18.x): the permission dialog offers
-        // Allow once / Allow always / Reject under a "Permission required"
-        // header; an aborted turn leaves "· interrupted" on the message.
+        // Adapted from Kestro's terminal status classifier (MIT): only a
+        // current status line, not an earlier transcript, can signal this wait.
+        if let last = visibleText.split(separator: "\n").last,
+           let first = last.first, spinnerCharacters.contains(first),
+           last.dropFirst().range(of: #"^ Waiting for [0-9]+ background agents? to finish\b"#, options: .regularExpression) != nil {
+            return .working
+        }
         if hasOpenCodeSpinnerLine(visibleText) {
             return .working
-        }
-        if fullText.contains("Permission required")
-            || (fullText.contains("Allow once") && fullText.contains("Reject")) {
-            return .waitingForInput
-        }
-        // The question dialog's footer is its only stable on-screen copy:
-        // `esc dismiss` always renders next to one of the action hints.
-        if hasOpenCodeQuestionFooter(fullText) {
-            return .waitingForInput
         }
         if visibleText.contains("Interrupted") || visibleText.contains("· interrupted") {
             return .interrupted

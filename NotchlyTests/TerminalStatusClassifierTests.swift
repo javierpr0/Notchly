@@ -26,9 +26,39 @@ final class TerminalStatusClassifierTests: XCTestCase {
         XCTAssertEqual(TerminalStatusClassifier.evaluate(tailLines: rows).status, .working)
     }
 
-    func testWorkingBeatsWaitingWhenBothMarkersArePresent() {
+    func testWaitingBeatsFrozenSpinnerWhenBothMarkersArePresent() {
         let rows = ["✽ Compiling… (3s)"] + promptBox(" > ", "  Esc to cancel")
+        XCTAssertEqual(TerminalStatusClassifier.evaluate(tailLines: rows).status, .waitingForInput)
+    }
+
+    func testOpenCodePermissionAndQuestionBeatFrozenSpinner() {
+        let spinner = "⠹ Thinking"
+        for dialog in [
+            ["Permission required", "Allow once   Reject"],
+            ["Which database?", "↑↓ select   enter submit   esc dismiss"]
+        ] {
+            XCTAssertEqual(TerminalStatusClassifier.evaluate(tailLines: [spinner] + dialog).status, .waitingForInput)
+        }
+    }
+
+    func testClaudeBackgroundAgentWaitIsStillWorking() {
+        let rows = ["✻ Waiting for 2 background agents to finish"] + promptBox("❯ ")
         XCTAssertEqual(TerminalStatusClassifier.evaluate(tailLines: rows).status, .working)
+    }
+
+    func testOldBackgroundWaitAndTranscriptQuoteDoNotKeepAgentWorking() {
+        for rows in [
+            ["✻ Waiting for 2 background agents to finish", "● All done."] + promptBox("❯ "),
+            ["● Waiting for 2 background agents to finish"] + promptBox("❯ "),
+            ["● The command shows esc to interrupt in the help."] + promptBox("❯ ")
+        ] {
+            XCTAssertEqual(TerminalStatusClassifier.evaluate(tailLines: rows).status, .idle)
+        }
+    }
+
+    func testStaleClaudePermissionFooterDoesNotBeatCurrentComposer() {
+        let rows = ["Esc to cancel", "● Done."] + promptBox("❯ ")
+        XCTAssertEqual(TerminalStatusClassifier.evaluate(tailLines: rows).status, .idle)
     }
 
     func testEverySpinnerGlyphIsRecognised() {

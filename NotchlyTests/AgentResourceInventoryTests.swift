@@ -93,6 +93,19 @@ final class AgentResourceInventoryTests: XCTestCase {
         }
     }
 
+    func testPluginCacheVersionEnumerationIsBounded() throws {
+        try fixture { _, home, project in
+            try write(home, ".codex/config.toml", "[plugins.\"demo@market\"]\nenabled = true\n")
+            let cache = home.appendingPathComponent(".codex/plugins/cache/market/demo")
+            for number in 0...500 {
+                try FileManager.default.createDirectory(at: cache.appendingPathComponent(String(number)), withIntermediateDirectories: true)
+            }
+            let report = try AgentResourceScanner.scan(project: project, home: home, environment: [:], provider: .codex, includeSystemRoots: false)
+            XCTAssertTrue(report.partial)
+            XCTAssertEqual(report.resources.filter { $0.kind == .plugin }.count, 1)
+        }
+    }
+
     func testBoundedMetadataAndConfigSymlink() throws {
         try fixture { root, home, project in
             try write(root, "outside/settings.json", #"{"enabledPlugins":{"outside@market":true}}"#)

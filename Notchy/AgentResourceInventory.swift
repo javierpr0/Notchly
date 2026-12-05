@@ -151,9 +151,18 @@ nonisolated enum AgentResourceScanner {
                 guard parts.count == 2, parts.allSatisfy({ segment(String($0)) }) else { partial = true; continue }
                 let base = codex.appendingPathComponent("plugins/cache").appendingPathComponent(String(parts[1])).appendingPathComponent(String(parts[0]))
                 guard inside(canonical(base), codex) else { partial = true; continue }
-                let versions = (try? FileManager.default.contentsOfDirectory(at: base, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles])) ?? []
-                let version = versions.prefix(500).filter { regularDirectory($0) && inside(canonical($0), codex) && segment($0.lastPathComponent) }
-                    .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedDescending }.first
+                var version: URL?
+                if let children = FileManager.default.enumerator(at: base, includingPropertiesForKeys: [.isDirectoryKey],
+                        options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]) {
+                    for (index, element) in children.enumerated() {
+                        if index >= 500 { partial = true; break }
+                        guard let item = element as? URL, regularDirectory(item), inside(canonical(item), codex),
+                              segment(item.lastPathComponent) else { continue }
+                        if version == nil || item.lastPathComponent.localizedStandardCompare(version?.lastPathComponent ?? "") == .orderedDescending {
+                            version = item
+                        }
+                    }
+                }
                 let state: AgentResource.State = enabled ? (version == nil ? .unavailable : .enabled) : .disabled
                 let description = version.map { pluginDescription($0, provider: provider, partial: &partial) } ?? ""
                 plugins.append(AgentResource(id: "plugin:" + name, name: name, description: description,

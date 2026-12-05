@@ -244,6 +244,7 @@ nonisolated struct TerminalSession: Identifiable, Sendable {
     var generation: Int
     /// Whether the user has ever manually selected this tab
     var hasBeenSelected: Bool
+    var plainShellOnly = false
     var createdAt: Date
 
     // Split pane support
@@ -407,6 +408,7 @@ nonisolated struct TerminalSession: Identifiable, Sendable {
         self.isSleeping = persisted.isSleeping ?? false
         self.notificationsMuted = persisted.notificationsMuted ?? false
         self.customCommand = persisted.customCommand
+        self.plainShellOnly = persisted.plainShellOnly ?? false
         self.worktreeBranch = persisted.worktreeBranch
         self.worktreeRepoRoot = persisted.worktreeRepoRoot
         self.taskQueue = persisted.taskQueue ?? AgentTaskQueue()
@@ -446,12 +448,13 @@ nonisolated struct PersistedSession: Codable, Sendable {
     let taskQueue: AgentTaskQueue?
     let lastCompletedSummary: String?
     let conversationRefs: [UUID: ExternalConversationReference]?
+    let plainShellOnly: Bool?
 
     init(id: UUID, projectName: String, projectPath: String?, workingDirectory: String,
          splitRoot: SplitNode?, focusedPaneId: UUID?, isSleeping: Bool?,
          notificationsMuted: Bool?, customCommand: String?, worktreeBranch: String?,
          worktreeRepoRoot: String?, createdAt: Date?, taskQueue: AgentTaskQueue? = nil,
-         lastCompletedSummary: String? = nil, conversationRefs: [UUID: ExternalConversationReference]? = nil) {
+         lastCompletedSummary: String? = nil, conversationRefs: [UUID: ExternalConversationReference]? = nil, plainShellOnly: Bool? = nil) {
         self.id = id
         self.projectName = projectName
         self.projectPath = projectPath
@@ -467,6 +470,7 @@ nonisolated struct PersistedSession: Codable, Sendable {
         self.taskQueue = taskQueue
         self.lastCompletedSummary = lastCompletedSummary
         self.conversationRefs = conversationRefs
+        self.plainShellOnly = plainShellOnly
     }
 }
 
@@ -485,7 +489,8 @@ extension PersistedSession {
             createdAt: s.createdAt,
             taskQueue: s.taskQueue,
             lastCompletedSummary: s.lastCompletedSummary,
-            conversationRefs: s.conversationRefs.isEmpty ? nil : s.conversationRefs
+            conversationRefs: s.conversationRefs.isEmpty ? nil : s.conversationRefs,
+            plainShellOnly: s.plainShellOnly ? true : nil
         )
     }
 }
@@ -541,5 +546,50 @@ enum PaneRepaintPolicy {
         // A key window flushes dirty rects on its own; the forced full-view
         // repaint there is pure overhead on every 30 ms of output.
         return !windowIsKey
+    }
+}
+
+
+nonisolated struct ClosedTabStack: Sendable {
+    private struct Snapshot: Sendable {
+        let name: String
+        let projectPath: String?
+        let directory: String
+        let layout: SplitNode
+        let focus: UUID
+        let references: [UUID: ExternalConversationReference]
+        let muted: Bool
+        let worktreeBranch: String?
+        let worktreeRepoRoot: String?
+    }
+
+    private var entries: [Snapshot] = []
+    private let limit: Int
+
+    init(limit: Int = 20) { self.limit = max(1, min(limit, 50)) }
+    var count: Int { entries.count }
+
+    mutating func push(_ session: TerminalSession) {
+        entries.append(Snapshot(name: session.projectName, projectPath: session.projectPath,
+                                directory: session.workingDirectory, layout: session.splitRoot, focus: session.focusedPaneId,
+                                references: session.conversationRefs, muted: session.notificationsMuted,
+                                worktreeBranch: session.worktreeBranch, worktreeRepoRoot: session.worktreeRepoRoot))
+        if entries.count > limit { entries.removeFirst(entries.count - limit) }
+    }
+
+    mutating func pop() -> TerminalSession? {
+        guard let entry = entries.popLast() else { return nil }
+        var reopened = TerminalSession(projectName: entry.name, projectPath: entry.projectPath,
+                                       workingDirectory: entry.directory, started: true,
+                                       worktreeBranch: entry.worktreeBranch, worktreeRepoRoot: entry.worktreeRepoRoot)
+        reopened.splitRoot = entry.layout.clonedWithFreshIds()
+        let mapping = Dictionary(uniqueKeysWithValues: zip(entry.layout.allPaneIds, reopened.splitRoot.allPaneIds))
+        reopened.focusedPaneId = mapping[entry.focus] ?? reopened.splitRoot.allPaneIds.first ?? reopened.focusedPaneId
+        for (old, reference) in entry.references {
+            if let new = mapping[old] { reopened.conversationRefs[new] = reference }
+        }
+        reopened.notificationsMuted = entry.muted
+        reopened.plainShellOnly = true
+        return reopened
     }
 }

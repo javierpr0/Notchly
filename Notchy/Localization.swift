@@ -98,6 +98,8 @@ final class L10n {
     var agentDefault: String { isSpanish ? "Predeterminado" : "Provider default" }
     var agentInvalidPreferences: String { isSpanish ? "Modelo o esfuerzo no válido" : "Invalid model or effort" }
     var agentModelNewOnly: String { isSpanish ? "Solo sesiones nuevas. El CLI valida disponibilidad." : "New sessions only. The CLI validates availability." }
+    var reopenClosedTab: String { isSpanish ? "Reabrir pestaña cerrada" : "Reopen closed tab" }
+    var reopenClosedTabHint: String { isSpanish ? "Restaura el diseño, no los procesos ni la salida" : "Restores layout, not processes or output" }
     var conversations: String { isSpanish ? "Conversaciones locales" : "Local conversations" }
     var conversationPrivacy: String { isSpanish ? "Lectura local de metadatos. La caché se borra al cerrar esta vista." : "Local metadata only. The cache is cleared when this view closes." }
     var conversationSearch: String { isSpanish ? "Buscar título o proyecto" : "Search title or project" }

@@ -72,6 +72,7 @@ struct TerminalSessionView: NSViewRepresentable {
     var generation: Int = 0
     var customCommand: String? = nil
     var conversation: ExternalConversationReference? = nil
+    var ignoreProjectConfig = false
 
     class Coordinator {
         var currentSessionId: UUID?
@@ -114,7 +115,7 @@ struct TerminalSessionView: NSViewRepresentable {
                         !$0.isSleeping && $0.generation == generation && $0.splitRoot.allPaneIds.contains(sessionId) && !$0.requiresConversationResume(sessionId)
                     }
             }
-            let config = conversation == nil ? await ProjectTrustStore.loadTrustedConfig(from: workingDirectory, isCurrent: isCurrent) : nil
+            let config = conversation == nil && !ignoreProjectConfig ? await ProjectTrustStore.loadTrustedConfig(from: workingDirectory, isCurrent: isCurrent) : nil
             let sanitized = await Task.detached { TerminalManager.sanitizeConfig(config) }.value
             guard isCurrent(), let container else { return }
             let terminal = TerminalManager.shared.terminal(for: sessionId, workingDirectory: workingDirectory,

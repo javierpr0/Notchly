@@ -279,10 +279,11 @@ struct SplitPaneView: View {
                     TerminalSessionView(
                         sessionId: paneId,
                         workingDirectory: workingDirectory,
-                        launchClaude: launchClaude,
+                        launchClaude: launchClaude && sessionStore.activeSession?.plainShellOnly != true,
                         generation: generation,
                         customCommand: customCommand,
-                        conversation: sessionStore.activeSession?.conversationRefs[paneId]
+                        conversation: sessionStore.activeSession?.conversationRefs[paneId],
+                        ignoreProjectConfig: sessionStore.activeSession?.plainShellOnly == true
                     )
                 }
             }

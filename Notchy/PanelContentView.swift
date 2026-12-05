@@ -226,6 +226,10 @@ struct PanelContentView: View {
                 .foregroundStyle(DS.Color.textPrimary.opacity(foregroundOpacity))
                 .help(L10n.shared.newTerminal)
                 .accessibilityLabel(L10n.shared.newTerminal)
+                .contextMenu {
+                    Button(L10n.shared.reopenClosedTab) { sessionStore.reopenClosedTab() }
+                        .disabled(!sessionStore.canReopenClosedTab)
+                }
             }
         }
         .padding(.horizontal, DS.Spacing.sm)
@@ -739,6 +743,11 @@ struct PanelContentView: View {
                 showAgentMenu = false
                 showConversations = true
             }
+            agentMenuItem(title: L10n.shared.reopenClosedTab, subtitle: L10n.shared.reopenClosedTabHint,
+                          icon: "arrow.uturn.backward", color: .secondary) {
+                showAgentMenu = false
+                sessionStore.reopenClosedTab()
+            }.disabled(!sessionStore.canReopenClosedTab)
             agentMenuItem(title: L10n.shared.newTerminal, subtitle: L10n.shared.newShellDescription,
                            icon: "terminal.fill", color: .secondary) {
                 showAgentMenu = false

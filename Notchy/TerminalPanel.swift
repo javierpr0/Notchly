@@ -329,6 +329,10 @@ class TerminalPanel: NSPanel {
             sessionStore.splitFocusedPane(direction: .vertical, placeNewBefore: true)
             return true
         }
+        if mods == [.command, .shift] && chars.lowercased() == "t" {
+            sessionStore.reopenClosedTab()
+            return true
+        }
         // Cmd+W → close focused pane (Cmd+Shift+W also works)
         if mods == .command && chars == "w" {
             sessionStore.closeFocusedPane()

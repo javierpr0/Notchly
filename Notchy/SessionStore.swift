@@ -161,6 +161,8 @@ class SessionStore {
     private let sessionFiles = SessionFileStore()
     let externalSessions = ExternalSessionIndex()
     var conversationErrors: [UUID: String] = [:]
+    private var closedTabs = ClosedTabStack()
+    var canReopenClosedTab: Bool { closedTabs.count > 0 }
     private var isRestoringSessions = true
 
     init() {
@@ -635,6 +637,7 @@ class SessionStore {
             customCommand: src.customCommand
         )
         dup.splitRoot = clonedRoot
+        dup.plainShellOnly = src.plainShellOnly
         dup.focusedPaneId = clonedRoot.allPaneIds.first ?? dup.focusedPaneId
         let insertAt = (sessions.firstIndex(where: { $0.id == id }) ?? sessions.count - 1) + 1
         sessions.insert(dup, at: insertAt)
@@ -1130,7 +1133,7 @@ class SessionStore {
 
     /// Closes a tab. When `discardWorktree` is true and the tab is a worktree,
     /// its git worktree and branch are deleted; otherwise they're left on disk.
-    func closeSession(_ id: UUID, discardWorktree: Bool = false) {
+    func closeSession(_ id: UUID, discardWorktree: Bool = false, recordClosedTab: Bool = true) {
         guard !busyWorktreeSessions.contains(id),
               let session = sessions.first(where: { $0.id == id }) else { return }
         if discardWorktree {
@@ -1151,7 +1154,7 @@ class SessionStore {
                     logger.error("Worktree discard aborted; session retained: \(error.localizedDescription)")
                 case .success:
                     guard sessions.first(where: { $0.id == id })?.worktreeHandle == handle else { return }
-                    closeSession(id)
+                    closeSession(id, recordClosedTab: false)
                 }
             }
             return
@@ -1161,6 +1164,7 @@ class SessionStore {
         cancelCompletionTransitions(forSession: id)
         dropDialogOwners(forSession: id)
         if let session = sessions.first(where: { $0.id == id }) {
+            if recordClosedTab { closedTabs.push(session) }
             for paneId in session.splitRoot.allPaneIds {
                 TerminalManager.shared.destroyTerminal(for: paneId, forgetAgent: true)
                 conversationErrors.removeValue(forKey: paneId)
@@ -1174,6 +1178,12 @@ class SessionStore {
         }
         updateSleepPrevention()
         persistSessions()
+    }
+
+    func reopenClosedTab() {
+        guard let session = closedTabs.pop() else { return }
+        sessions.append(session)
+        selectSession(session.id)
     }
 
     // MARK: - Split Pane Operations

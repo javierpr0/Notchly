@@ -38,7 +38,7 @@ struct AgentResourceInventoryView: View {
                     Text("Skills").tag(AgentResource.Kind.skill as AgentResource.Kind?)
                     Text("Plugins").tag(AgentResource.Kind.plugin as AgentResource.Kind?)
                 }.pickerStyle(.segmented).labelsHidden()
-                TextField(L10n.shared.conversationSearch, text: $query).textFieldStyle(.roundedBorder)
+                TextField(L10n.shared.resourceSearch, text: $query).textFieldStyle(.roundedBorder)
             }
             if let report {
                 let items = report.resources.filter { item in

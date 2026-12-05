@@ -90,7 +90,7 @@ struct ExternalConversationView: View {
                         HStack {
                             Text(ShellSafety.sanitizeForDisplay(item.directory)).lineLimit(1)
                             Spacer()
-                            Text(item.updatedAt, style: .date)
+                            Text(item.updatedAt, style: .date).environment(\.locale, L10n.shared.locale)
                         }.font(.caption).foregroundStyle(.secondary)
                         if !page.availableDirectories.contains(item.directory) {
                             Text(L10n.shared.conversationMissingDirectory).font(.caption).foregroundStyle(.orange)

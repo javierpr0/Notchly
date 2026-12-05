@@ -26,7 +26,7 @@ struct LocalUsageView: View {
             }
             if let report, enabled {
                 if let first = report.days.first, let last = report.days.last {
-                    Text(first.formatted(date: .abbreviated, time: .omitted) + " - " + last.formatted(date: .abbreviated, time: .omitted))
+                    Text(L10n.shared.date(first, date: .abbreviated, time: .omitted) + " - " + L10n.shared.date(last, date: .abbreviated, time: .omitted))
                         .font(.caption2).foregroundStyle(.secondary)
                 }
                 ScrollView {
@@ -81,7 +81,7 @@ struct LocalUsageView: View {
                     .fill(DS.Color.accent.opacity(day.tokens.total > 0 ? 0.75 : 0.15))
                     .frame(maxWidth: .infinity)
                     .frame(height: max(2, 25 * CGFloat(day.tokens.total) / CGFloat(maximum)))
-                    .help((dates.indices.contains(offset) ? dates[offset].formatted(date: .abbreviated, time: .omitted) + ": " : "") + day.tokens.total.formatted())
+                    .help((dates.indices.contains(offset) ? L10n.shared.date(dates[offset], date: .abbreviated, time: .omitted) + ": " : "") + day.tokens.total.formatted())
                     .accessibilityLabel(day.tokens.total.formatted() + " " + L10n.shared.localUsageTokens)
             }
         }.frame(height: 26, alignment: .bottom)

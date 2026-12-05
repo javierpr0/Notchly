@@ -34,7 +34,7 @@ struct GitReviewView: View {
                     Spacer()
                     Text("\(snapshot.changes.count) " + L10n.shared.gitReviewFiles).font(.caption.monospacedDigit())
                 }
-                TextField(L10n.shared.conversationSearch, text: $query).textFieldStyle(.roundedBorder)
+                TextField(L10n.shared.gitReviewSearch, text: $query).textFieldStyle(.roundedBorder)
                 ScrollView {
                     LazyVStack(spacing: 2) {
                         ForEach(snapshot.changes.filter { query.isEmpty || $0.path.localizedCaseInsensitiveContains(query) }) { item in
@@ -62,7 +62,9 @@ struct GitReviewView: View {
                     else { Spacer() }
                 } else if snapshot.changes.isEmpty {
                     Text(L10n.shared.gitReviewEmpty).foregroundStyle(.secondary).frame(maxHeight: .infinity)
-                } else { Spacer() }
+                } else {
+                    Text(L10n.shared.gitReviewChoose).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             } else { Spacer() }
             if loading { ProgressView().controlSize(.small) }
             if failed { Text(L10n.shared.gitReviewUnavailable).font(.caption).foregroundStyle(.orange) }

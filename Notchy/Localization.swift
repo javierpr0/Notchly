@@ -34,6 +34,12 @@ final class L10n {
 
     private var isSpanish: Bool { language == .spanish }
 
+    var locale: Locale { Locale(identifier: language.rawValue) }
+
+    func date(_ value: Date, date: Date.FormatStyle.DateStyle, time: Date.FormatStyle.TimeStyle) -> String {
+        value.formatted(Date.FormatStyle(date: date, time: time, locale: locale))
+    }
+
     // MARK: - AppDelegate / Status Menu
 
     var showInNotch: String { isSpanish ? "Mostrar en notch..." : "Show in notch..." }
@@ -130,6 +136,7 @@ final class L10n {
     var resourceInventory: String { isSpanish ? "Skills y plugins" : "Skills and plugins" }
     var resourceInventoryHint: String { isSpanish ? "Inventario local bajo demanda, sin ejecutar recursos." : "On-demand local inventory, without running resources." }
     var resourceEmpty: String { isSpanish ? "No se encontraron recursos" : "No resources found" }
+    var resourceSearch: String { isSpanish ? "Buscar nombre o descripción" : "Search name or description" }
     var resourceAll: String { isSpanish ? "Todos" : "All" }
     func resourceState(_ state: AgentResource.State) -> String {
         switch state {
@@ -155,6 +162,8 @@ final class L10n {
     }
     var gitReview: String { isSpanish ? "Cambios Git" : "Git changes" }
     var gitReviewHint: String { isSpanish ? "Working tree, solo lectura. No se atribuye al agente." : "Read-only working tree, not attributed to an agent." }
+    var gitReviewSearch: String { isSpanish ? "Buscar archivo" : "Search file" }
+    var gitReviewChoose: String { isSpanish ? "Selecciona un archivo para ver sus cambios." : "Select a file to review its changes." }
     var gitReviewEmpty: String { isSpanish ? "Sin cambios visibles" : "No visible changes" }
     var gitReviewUnavailable: String { isSpanish ? "Repositorio o diff no disponible, limitado o no seguro." : "Repository or diff unavailable, limited, or unsafe." }
     var gitReviewStaged: String { isSpanish ? "Staged" : "Staged" }

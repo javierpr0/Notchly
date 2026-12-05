@@ -70,7 +70,7 @@ struct ProviderQuotaView: View {
                 Text(L10n.shared.quotaDisabled).font(.caption).foregroundStyle(.secondary)
             } else if let reading = state.lastGood {
                 HStack {
-                    Text(reading.observedAt.formatted(date: .abbreviated, time: .shortened))
+                    Text(L10n.shared.date(reading.observedAt, date: .abbreviated, time: .shortened))
                         .font(.caption2).foregroundStyle(.secondary)
                     if state.isStale(at: now) { Text(L10n.shared.quotaStale).font(.caption2).foregroundStyle(.orange) }
                 }
@@ -83,7 +83,7 @@ struct ProviderQuotaView: View {
                                 .font(.caption.monospacedDigit())
                         }
                         ProgressView(value: window.usedPercent, total: 100)
-                        Text(window.resetsAt.map { L10n.shared.quotaReset + ": " + $0.formatted(date: .abbreviated, time: .shortened) }
+                        Text(window.resetsAt.map { L10n.shared.quotaReset + ": " + L10n.shared.date($0, date: .abbreviated, time: .shortened) }
                              ?? L10n.shared.quotaResetUnknown).font(.caption2).foregroundStyle(.secondary)
                     }
                 }
@@ -94,7 +94,7 @@ struct ProviderQuotaView: View {
                 Text(message(failure)).font(.caption2).foregroundStyle(.orange)
             }
             if active, let retry = state.nextAllowed, retry > now {
-                Text(L10n.shared.quotaRetry + ": " + retry.formatted(date: .omitted, time: .shortened))
+                Text(L10n.shared.quotaRetry + ": " + L10n.shared.date(retry, date: .omitted, time: .shortened))
                     .font(.caption2).foregroundStyle(.secondary)
             }
         }

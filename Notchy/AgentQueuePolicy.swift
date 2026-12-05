@@ -1,14 +1,14 @@
 import Foundation
 import Darwin
 
-nonisolated enum ManagedAgentKind: String, Codable {
+nonisolated enum ManagedAgentKind: String, Codable, Sendable {
     case claude
     case openCode
 
     var command: String { self == .claude ? "claude" : "opencode" }
 }
 
-nonisolated struct ManagedAgentLaunch: Equatable {
+nonisolated struct ManagedAgentLaunch: Equatable, Sendable {
     let kind: ManagedAgentKind
     let arguments: [String]
 
@@ -154,15 +154,11 @@ nonisolated enum AgentLaunchError: LocalizedError {
     var errorDescription: String? { "Could not resolve a supported agent executable from the login environment." }
 }
 
-nonisolated struct ResolvedAgentLaunch {
-    let request: ManagedAgentLaunch
-    let executable: String
-    let environment: [String]
-    let processExecutables: Set<String>
+nonisolated struct AgentLaunchEnvironment {
+    let variables: [String: String]
 
-    static func resolve(_ request: ManagedAgentLaunch, shell: String, directory: String,
-                        extraEnvironment: [String: String]? = nil,
-                        loginEnvironment: [String: String]? = nil) throws -> ResolvedAgentLaunch {
+    static func resolve(shell: String, directory: String, extraEnvironment: [String: String]? = nil,
+                        loginEnvironment: [String: String]? = nil) throws -> Self {
         let marker = "NOTCHLY-" + UUID().uuidString
         let command = "/usr/bin/printf '\\0\(marker)\\0'; /usr/bin/env -0; /usr/bin/printf '\\0END-\(marker)\\0'"
         let result = try ProcessRunner.run(executable: URL(fileURLWithPath: shell),
@@ -184,18 +180,71 @@ nonisolated struct ResolvedAgentLaunch {
         environment["TERM"] = "xterm-256color"
         environment["TERM_PROGRAM"] = "Apple_Terminal"
         environment["LANG"] = environment["LANG"] ?? "en_US.UTF-8"
-        let directories = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
-        func executable(named name: String) throws -> String {
-            for directory in directories {
-                let url = URL(fileURLWithPath: directory).appendingPathComponent(name).resolvingSymlinksInPath()
-                if FileManager.default.isExecutableFile(atPath: url.path),
-                   (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
-                    return url.path
-                }
+        return Self(variables: environment)
+    }
+
+    var exported: [String] { variables.map { "\($0.key)=\($0.value)" } }
+
+    func executable(named name: String) throws -> String {
+        guard !name.isEmpty, !name.contains("/"), name != ".", name != ".." else { throw AgentLaunchError.unavailable }
+        let directories = (variables["PATH"] ?? "").split(separator: ":").map(String.init)
+        for directory in directories {
+            let url = URL(fileURLWithPath: directory).appendingPathComponent(name).resolvingSymlinksInPath()
+            if FileManager.default.isExecutableFile(atPath: url.path),
+               (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                return url.path
             }
-            throw AgentLaunchError.unavailable
         }
-        let path = try executable(named: request.kind.command)
+        throw AgentLaunchError.unavailable
+    }
+
+    var availableProviders: Set<AgentProvider> {
+        Set(AgentProvider.allCases.filter {
+            guard let path = try? executable(named: $0.executableName) else { return false }
+            return !AgentProcessProbe.isShell(path)
+        })
+    }
+}
+
+nonisolated enum TerminalLaunchRequest: Equatable, Sendable {
+    case managed(ManagedAgentLaunch)
+    case provider(AgentProvider)
+
+    static func parse(_ command: String) -> Self? {
+        if let managed = ManagedAgentLaunch.parse(command) { return .managed(managed) }
+        guard let provider = AgentProvider.defaultLaunch(for: command),
+              !provider.supportsManagedQueue else { return nil }
+        return .provider(provider)
+    }
+
+    var provider: AgentProvider {
+        switch self {
+        case .managed(let request): return request.kind == .claude ? .claude : .openCode
+        case .provider(let provider): return provider
+        }
+    }
+
+    var arguments: [String] {
+        switch self {
+        case .managed(let request): return request.arguments
+        case .provider(let provider): return provider.defaultArguments
+        }
+    }
+}
+
+nonisolated struct ResolvedAgentLaunch {
+    let request: ManagedAgentLaunch
+    let executable: String
+    let environment: [String]
+    let processExecutables: Set<String>
+
+    static func resolve(_ request: ManagedAgentLaunch, shell: String, directory: String,
+                        extraEnvironment: [String: String]? = nil,
+                        loginEnvironment: [String: String]? = nil) throws -> ResolvedAgentLaunch {
+        let environment = try AgentLaunchEnvironment.resolve(shell: shell, directory: directory,
+                                                             extraEnvironment: extraEnvironment,
+                                                             loginEnvironment: loginEnvironment)
+        let path = try environment.executable(named: request.kind.command)
         guard !AgentProcessProbe.isShell(path) else { throw AgentLaunchError.unavailable }
         let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
         defer { try? handle.close() }
@@ -206,7 +255,7 @@ nonisolated struct ResolvedAgentLaunch {
             guard let interpreter = words.first else { throw AgentLaunchError.unavailable }
             let name = (interpreter as NSString).lastPathComponent
             if name == "env", words.count == 2, ["node", "bun"].contains(words[1]) {
-                processPaths = [try executable(named: words[1])]
+                processPaths = [try environment.executable(named: words[1])]
             } else if ["node", "bun"].contains(name), interpreter.hasPrefix("/") {
                 processPaths = [URL(fileURLWithPath: interpreter).resolvingSymlinksInPath().path]
             } else {
@@ -214,8 +263,34 @@ nonisolated struct ResolvedAgentLaunch {
             }
         }
         return ResolvedAgentLaunch(request: request, executable: path,
-                                   environment: environment.map { "\($0.key)=\($0.value)" },
+                                   environment: environment.exported,
                                    processExecutables: processPaths)
+    }
+}
+
+nonisolated struct ResolvedTerminalLaunch {
+    let executable: String
+    let arguments: [String]
+    let environment: [String]
+    let managed: ResolvedAgentLaunch?
+
+    static func resolve(_ request: TerminalLaunchRequest, shell: String, directory: String,
+                        extraEnvironment: [String: String]? = nil,
+                        loginEnvironment: [String: String]? = nil) throws -> Self {
+        switch request {
+        case .managed(let managed):
+            let launch = try ResolvedAgentLaunch.resolve(managed, shell: shell, directory: directory,
+                                                        extraEnvironment: extraEnvironment, loginEnvironment: loginEnvironment)
+            return Self(executable: launch.executable, arguments: request.arguments,
+                        environment: launch.environment, managed: launch)
+        case .provider(let provider):
+            let environment = try AgentLaunchEnvironment.resolve(shell: shell, directory: directory,
+                                                                extraEnvironment: extraEnvironment, loginEnvironment: loginEnvironment)
+            let executable = try environment.executable(named: provider.executableName)
+            guard !AgentProcessProbe.isShell(executable) else { throw AgentLaunchError.unavailable }
+            return Self(executable: executable, arguments: request.arguments,
+                        environment: environment.exported, managed: nil)
+        }
     }
 }
 

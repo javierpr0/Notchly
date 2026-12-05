@@ -321,22 +321,22 @@ class SessionStore {
         persistSessions()
     }
 
-    var canLaunchManagedAgent: Bool {
+    var canLaunchAgent: Bool {
         guard let paneId = activeSession?.focusedPaneId else { return false }
         if let phase = agentQueuePhases[paneId], phase != .ready && phase != .stopped { return false }
         return TerminalManager.shared.canReplaceWithAgent(paneId)
     }
 
-    func launchManagedAgent(command: String) {
+    func launchAgent(command: String) {
         guard let index = sessions.firstIndex(where: { $0.id == activeSessionId }),
-              let request = ManagedAgentLaunch.parse(command) else { return }
+              let request = TerminalLaunchRequest.parse(command) else { return }
         let paneId = sessions[index].focusedPaneId
         let sessionId = sessions[index].id
         guard TerminalManager.shared.canReplaceWithAgent(paneId), confirmStopping([paneId]),
               let currentIndex = sessions.firstIndex(where: { $0.id == sessionId }),
               sessions[currentIndex].focusedPaneId == paneId,
               TerminalManager.shared.canReplaceWithAgent(paneId) else { return }
-        TerminalManager.shared.setManagedAgent(request, for: paneId)
+        TerminalManager.shared.setAgent(request, for: paneId)
         sessions[currentIndex].generation += 1
     }
 
@@ -517,10 +517,12 @@ class SessionStore {
         persistSessions()
     }
 
-    func createClaudeSession(command: String) {
+    func createAgentSession(command: String) {
+        guard let request = TerminalLaunchRequest.parse(command) else { return }
         let dir = activeSession?.workingDirectory ?? NSHomeDirectory()
         let session = TerminalSession(
-            projectName: "Claude",
+            projectName: request.provider.displayName,
+            projectPath: activeSession?.projectPath,
             workingDirectory: dir,
             started: true,
             customCommand: command

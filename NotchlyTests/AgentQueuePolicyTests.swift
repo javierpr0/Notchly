@@ -46,6 +46,64 @@ final class AgentQueuePolicyTests: XCTestCase {
         XCTAssertFalse(TerminalStopTarget.permitsStop(confirmed: targets, current: [first], userApproved: true))
     }
 
+    func testEveryProviderHasTypedLaunchAndOnlyManagedAgentsGetQueue() {
+        for provider in AgentProvider.allCases {
+            guard let request = TerminalLaunchRequest.parse(provider.launchCommand) else {
+                XCTFail("Missing launch for \(provider)"); continue
+            }
+            XCTAssertEqual(request.provider, provider)
+            XCTAssertEqual(request.arguments, provider.defaultArguments)
+            if case .managed = request {
+                XCTAssertTrue(provider.supportsManagedQueue)
+            } else {
+                XCTAssertFalse(provider.supportsManagedQueue)
+            }
+        }
+        for command in ["codex; ls", "hermes --unknown", "gemini $(echo x)", "kiro-cli", "grok -x", "bad"] {
+            XCTAssertNil(TerminalLaunchRequest.parse(command), command)
+        }
+    }
+
+    func testAvailabilityUsesOnlyBoundedExecutableNamesAndRegularFiles() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let codex = root.appendingPathComponent("codex")
+        try Data("fixture".utf8).write(to: codex)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: codex.path)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("gemini"), withIntermediateDirectories: false)
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("grok"), withDestinationURL: URL(fileURLWithPath: "/bin/sh"))
+        let environment = AgentLaunchEnvironment(variables: ["PATH": root.path])
+        XCTAssertEqual(environment.availableProviders, [.codex])
+        XCTAssertEqual(try environment.executable(named: "codex"), codex.resolvingSymlinksInPath().path)
+        XCTAssertThrowsError(try environment.executable(named: "../codex"))
+        XCTAssertThrowsError(try environment.executable(named: "hermes"))
+    }
+
+    func testManualProviderLaunchResolutionDoesNotEnableQueue() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let shell = root.appendingPathComponent("environment-shell")
+        try Data("#!/bin/sh\nexec /bin/sh -c \"$4\"\n".utf8).write(to: shell)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: shell.path)
+        for provider in AgentProvider.allCases where !provider.supportsManagedQueue {
+            let cli = root.appendingPathComponent(provider.executableName)
+            try Data("#!/bin/sh\nprintf '%s' \"$*\"\n".utf8).write(to: cli)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+            let request = try XCTUnwrap(TerminalLaunchRequest.parse(provider.launchCommand))
+            let launch = try ResolvedTerminalLaunch.resolve(request, shell: shell.path, directory: root.path,
+                                                            loginEnvironment: ["PATH": root.path + ":/usr/bin:/bin"])
+            XCTAssertNil(launch.managed)
+            XCTAssertEqual(launch.executable, cli.resolvingSymlinksInPath().path)
+            XCTAssertEqual(launch.arguments, provider.defaultArguments)
+            let result = try ProcessRunner.run(executable: URL(fileURLWithPath: launch.executable),
+                                               arguments: launch.arguments, directory: root)
+            XCTAssertEqual(result.status, 0)
+            XCTAssertEqual(result.output, provider.defaultArguments.joined(separator: " "))
+        }
+    }
+
     func testManagedCommandsRejectShellSyntaxAndUnrecognizedOptions() {
         for command in ["claude; touch file", "claude && sh", "sh", "claude --print", "opencode run", "$(claude)", "claude --resume abc"] {
             XCTAssertNil(ManagedAgentLaunch.parse(command), command)

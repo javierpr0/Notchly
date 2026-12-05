@@ -87,8 +87,16 @@ final class L10n {
     var queueResume: String { isSpanish ? "Reanudar" : "Resume" }
     var queuePreparing: String { isSpanish ? "Preparando entrega…" : "Preparing delivery…" }
 
-    var launchClaude: String { isSpanish ? "Iniciar Claude" : "Launch Claude" }
-    var launchOpenCode: String { isSpanish ? "Iniciar opencode" : "Launch opencode" }
+    var launchAgent: String { isSpanish ? "Iniciar agente" : "Launch agent" }
+    var agentProvider: String { isSpanish ? "Agente" : "Agent" }
+    var agentInstalled: String { isSpanish ? "CLI disponible" : "CLI available" }
+    var agentNotInstalled: String { isSpanish ? "CLI no encontrado" : "CLI not found" }
+    var agentAvailabilityUnknown: String { isSpanish ? "Disponibilidad sin confirmar" : "Availability unconfirmed" }
+    var agentQueueSupported: String { isSpanish ? "Cola de prompts disponible" : "Prompt queue available" }
+    var agentQueueUnavailable: String { isSpanish ? "Terminal manual, sin cola automática" : "Manual terminal, no automatic queue" }
+    var newAgentTab: String { isSpanish ? "Abrir en una pestaña nueva" : "Open in a new tab" }
+    var currentAgentPane: String { isSpanish ? "Iniciar en panel actual" : "Launch in current pane" }
+    var newShellDescription: String { isSpanish ? "Shell sin agente" : "Shell without an agent" }
     var continueLastSession: String { isSpanish ? "Continuar última sesión" : "Continue last session" }
     var newTerminal: String { isSpanish ? "Nueva terminal" : "New terminal" }
 
@@ -108,7 +116,6 @@ final class L10n {
     var newSessionTitle: String { isSpanish ? "Nueva sesión" : "New Session" }
     var startFresh: String { isSpanish ? "Empezar de cero" : "Start fresh" }
     var continueTitle: String { isSpanish ? "Continuar" : "Continue" }
-    var lastConversation: String { isSpanish ? "Última conversación" : "Last conversation" }
     var resumeTitle: String { isSpanish ? "Reanudar" : "Resume" }
     var pickConversation: String { isSpanish ? "Elige una conversación" : "Pick a conversation" }
     var useChrome: String { isSpanish ? "Usar Chrome" : "Use Chrome" }

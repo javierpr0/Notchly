@@ -25,6 +25,15 @@ nonisolated enum AgentProvider: String, CaseIterable, Codable, Sendable {
 
     var defaultArguments: [String] { self == .kiro ? ["chat"] : [] }
 
+    var launchCommand: String { ([executableName] + defaultArguments).joined(separator: " ") }
+
+    static func defaultLaunch(for command: String) -> Self? {
+        let normalized = command.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return allCases.first { $0.launchCommand == normalized }
+    }
+
+    var supportsManagedQueue: Bool { self == .claude || self == .openCode }
+
     static func recognize(executable: String, arguments: [String] = []) -> Self? {
         let name = (executable as NSString).lastPathComponent.lowercased()
         if let provider = allCases.first(where: { $0.executableName == name }) { return provider }

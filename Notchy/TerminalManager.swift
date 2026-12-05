@@ -1287,7 +1287,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
     static let systemFontLabel = "System Mono"
 
     private(set) var terminals: [UUID: LocalProcessTerminalView] = [:]
-    private var managedAgentOverrides: [UUID: ManagedAgentLaunch] = [:]
+    private var agentOverrides: [UUID: TerminalLaunchRequest] = [:]
 
     /// Warm shells are reserved for ordinary terminals. Managed agents start
     /// directly in a fresh PTY so their exit cannot expose queued prompts to
@@ -1308,7 +1308,7 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         defer { Self.signposter.endInterval("OpenTerminal", openState) }
 
         let command = customCommand ?? config?.command
-        let explicitRequest = managedAgentOverrides[sessionId] ?? command.flatMap(ManagedAgentLaunch.parse)
+        let explicitRequest = agentOverrides[sessionId] ?? command.flatMap(TerminalLaunchRequest.parse)
         if explicitRequest == nil, !launchClaude, config?.shell == nil,
            let warm = claimWarmTerminal(for: sessionId, workingDirectory: workingDirectory,
                                         customCommand: customCommand,
@@ -1334,22 +1334,22 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
                 let target = AgentLaunchPolicy.resolve(
                     hasClaudeMd: FileManager.default.fileExists(atPath: (workingDirectory as NSString).appendingPathComponent("CLAUDE.md")),
                     hasAgentsMd: FileManager.default.fileExists(atPath: (workingDirectory as NSString).appendingPathComponent("AGENTS.md")))
-                request = target.launchCommand.flatMap(ManagedAgentLaunch.parse)
+                request = target.launchCommand.flatMap(TerminalLaunchRequest.parse)
             }
             let selectedRequest = request
             let resolved = selectedRequest.map { request in
-                Result { try ResolvedAgentLaunch.resolve(request, shell: shell, directory: workingDirectory,
-                                                        extraEnvironment: extraEnvironment) }
+                Result { try ResolvedTerminalLaunch.resolve(request, shell: shell, directory: workingDirectory,
+                                                           extraEnvironment: extraEnvironment) }
             }
             DispatchQueue.main.async {
                 guard self.terminals[sessionId] === terminal else { return }
                 if let selectedRequest, let resolved {
-                    terminal.prepareManagedAgent(selectedRequest)
+                    if case .managed(let request) = selectedRequest { terminal.prepareManagedAgent(request) }
                     switch resolved {
                     case .success(let launch):
-                        terminal.resolvedAgentLaunch = launch
-                        terminal.startProcess(executable: launch.executable, args: launch.request.arguments,
-                                              environment: launch.environment, execName: launch.request.kind.command,
+                        terminal.resolvedAgentLaunch = launch.managed
+                        terminal.startProcess(executable: launch.executable, args: launch.arguments,
+                                              environment: launch.environment, execName: selectedRequest.provider.executableName,
                                               currentDirectory: workingDirectory)
                         terminal.updateAgentQueueState()
                     case .failure:
@@ -1677,14 +1677,14 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         return AgentProcessProbe.foregroundShell(pid: terminal.process.shellPid, descriptor: terminal.process.childfd)
     }
 
-    func setManagedAgent(_ request: ManagedAgentLaunch, for paneId: UUID) {
+    func setAgent(_ request: TerminalLaunchRequest, for paneId: UUID) {
         destroyTerminal(for: paneId)
-        managedAgentOverrides[paneId] = request
+        agentOverrides[paneId] = request
     }
 
     func destroyTerminal(for paneId: UUID, forgetAgent: Bool = false) {
         SessionStore.shared.clearPaneNotification(paneId)
-        if forgetAgent { managedAgentOverrides.removeValue(forKey: paneId) }
+        if forgetAgent { agentOverrides.removeValue(forKey: paneId) }
         if let terminal = terminals.removeValue(forKey: paneId) as? ClickThroughTerminalView {
             SessionStore.shared.agentDidStop(paneId, instanceId: terminal.agentInstanceId)
             terminal.sessionId = nil

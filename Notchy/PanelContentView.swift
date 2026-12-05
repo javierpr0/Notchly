@@ -64,10 +64,11 @@ struct PanelContentView: View {
     var onClose: () -> Void
     var onToggleExpand: (() -> Void)?
     @State private var showRestoreConfirmation = false
-    @State private var showClaudeMenu = false
+    @State private var showAgentMenu = false
+    @State private var selectedProvider: AgentProvider = .claude
+    @State private var availableProviders: Set<AgentProvider>?
     @State private var showTaskQueue = false
     @State private var queuedTaskDraft = ""
-    @State private var showOpenCodeMenu = false
     @State private var claudeUseChrome = false
     @State private var claudeSkipPermissions = false
     @State private var selectedThemeId = TerminalManager.shared.currentThemeId
@@ -109,7 +110,7 @@ struct PanelContentView: View {
     private static let dialogOwner = "panelContent"
 
     private var anyDialogVisible: Bool {
-        showRestoreConfirmation || showClaudeMenu || showTaskQueue || showOpenCodeMenu || showSettings
+        showRestoreConfirmation || showAgentMenu || showTaskQueue || showSettings
             || showPrivacySettings || sessionStore.showCommandPalette || sessionStore.filePreview != nil
     }
 
@@ -175,16 +176,19 @@ struct PanelContentView: View {
             }
 
             HStack(spacing: DS.Spacing.xxs) {
-                Button(action: { showClaudeMenu.toggle() }) {
-                    ClaudeIconView()
-                        .frame(width: 14, height: 14)
-                        .dsChromeButton(isActive: showClaudeMenu)
+                Button(action: { showAgentMenu.toggle() }) {
+                    Group {
+                        if selectedProvider == .claude { ClaudeIconView() }
+                        else { Image(systemName: "sparkles").font(.system(size: 12, weight: .semibold)) }
+                    }
+                    .frame(width: 14, height: 14)
+                    .dsChromeButton(isActive: showAgentMenu)
                 }
                 .buttonStyle(.plain)
-                .help(L10n.shared.launchClaude)
-                .accessibilityLabel(L10n.shared.launchClaude)
-                .popover(isPresented: $showClaudeMenu, arrowEdge: .bottom) {
-                    claudeMenuContent
+                .help(L10n.shared.launchAgent)
+                .accessibilityLabel(L10n.shared.launchAgent)
+                .popover(isPresented: $showAgentMenu, arrowEdge: .bottom) {
+                    agentMenuContent
                 }
 
                 Button(action: { showTaskQueue.toggle() }) {
@@ -207,19 +211,6 @@ struct PanelContentView: View {
                 .accessibilityLabel("Task queue")
                 .popover(isPresented: $showTaskQueue, arrowEdge: .bottom) {
                     taskQueueContent
-                }
-
-                Button(action: { showOpenCodeMenu.toggle() }) {
-                    Image(systemName: "chevron.left.forwardslash.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .frame(width: 14, height: 14)
-                        .dsChromeButton(isActive: showOpenCodeMenu)
-                }
-                .buttonStyle(.plain)
-                .help(L10n.shared.launchOpenCode)
-                .accessibilityLabel(L10n.shared.launchOpenCode)
-                .popover(isPresented: $showOpenCodeMenu, arrowEdge: .bottom) {
-                    openCodeMenuContent
                 }
 
                 Button(action: { sessionStore.createQuickSession() }) {
@@ -434,13 +425,10 @@ struct PanelContentView: View {
         .onChange(of: showRestoreConfirmation) {
             sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
         }
-        .onChange(of: showClaudeMenu) {
+        .onChange(of: showAgentMenu) {
             sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
         }
         .onChange(of: showTaskQueue) {
-            sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
-        }
-        .onChange(of: showOpenCodeMenu) {
             sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
         }
         .sheet(isPresented: $showPrivacySettings) { PrivacyControlsView(sessionStore: sessionStore) }
@@ -487,16 +475,20 @@ struct PanelContentView: View {
         return parts.joined(separator: " ")
     }
 
-    private func launchClaude(mode: String) {
-        let cmd = buildClaudeCommand(mode: mode)
-        sessionStore.launchManagedAgent(command: cmd)
-        showClaudeMenu = false
+    private func commandForSelectedAgent(mode: String = "new") -> String {
+        if selectedProvider == .claude { return buildClaudeCommand(mode: mode) }
+        if selectedProvider == .openCode && mode == "continue" { return "opencode --continue" }
+        return selectedProvider.launchCommand
     }
 
-    private func launchOpenCode(continueLast: Bool) {
-        let cmd = continueLast ? "opencode --continue" : "opencode"
-        sessionStore.launchManagedAgent(command: cmd)
-        showOpenCodeMenu = false
+    private func launchSelectedAgent(mode: String = "new", inCurrentPane: Bool = false) {
+        let command = commandForSelectedAgent(mode: mode)
+        showAgentMenu = false
+        if inCurrentPane {
+            sessionStore.launchAgent(command: command)
+        } else {
+            sessionStore.createAgentSession(command: command)
+        }
     }
 
     private var queueRejectionMessage: String? {
@@ -574,57 +566,89 @@ struct PanelContentView: View {
     }
 
     @ViewBuilder
-    private var openCodeMenuContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            claudeMenuItem(title: L10n.shared.newSessionTitle, subtitle: L10n.shared.startFresh, icon: "plus.circle.fill", color: .green) {
-                launchOpenCode(continueLast: false)
+    private var agentMenuContent: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Picker(L10n.shared.agentProvider, selection: $selectedProvider) {
+                ForEach(AgentProvider.allCases, id: \.self) { provider in
+                    Text(provider.displayName).tag(provider)
+                }
             }
-            claudeMenuItem(title: L10n.shared.continueTitle, subtitle: L10n.shared.continueLastSession, icon: "arrow.right.circle.fill", color: .blue) {
-                launchOpenCode(continueLast: true)
+            .padding(.horizontal, 12)
+
+            Text(availableProviders.map { $0.contains(selectedProvider) ? L10n.shared.agentInstalled : L10n.shared.agentNotInstalled }
+                 ?? L10n.shared.agentAvailabilityUnknown)
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+            Text(selectedProvider.supportsManagedQueue ? L10n.shared.agentQueueSupported : L10n.shared.agentQueueUnavailable)
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+
+            Divider()
+            VStack(alignment: .leading, spacing: 0) {
+                agentMenuItem(title: L10n.shared.newSessionTitle, subtitle: L10n.shared.newAgentTab,
+                               icon: "plus.circle.fill", color: .green) {
+                    launchSelectedAgent()
+                }
+                agentMenuItem(title: L10n.shared.currentAgentPane, subtitle: L10n.shared.startFresh,
+                               icon: "terminal", color: .blue) {
+                    launchSelectedAgent(inCurrentPane: true)
+                }
+                .disabled(!sessionStore.canLaunchAgent)
+
+                if selectedProvider.supportsManagedQueue {
+                    agentMenuItem(title: L10n.shared.continueTitle, subtitle: L10n.shared.continueLastSession,
+                                   icon: "arrow.right.circle.fill", color: .blue) {
+                        launchSelectedAgent(mode: "continue")
+                    }
+                }
+                if selectedProvider == .claude {
+                    agentMenuItem(title: L10n.shared.resumeTitle, subtitle: L10n.shared.pickConversation,
+                                   icon: "clock.arrow.circlepath", color: .orange) {
+                        launchSelectedAgent(mode: "resume")
+                    }
+                    Divider().padding(.vertical, 4)
+                    Toggle(isOn: $claudeUseChrome) {
+                        Label(L10n.shared.useChrome, systemImage: "globe")
+                            .font(.system(size: 12))
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .padding(.horizontal, 12)
+                    Toggle(isOn: $claudeSkipPermissions) {
+                        Label(L10n.shared.skipPermissions, systemImage: "exclamationmark.shield.fill")
+                            .font(.system(size: 12))
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .padding(.horizontal, 12)
+                }
+            }
+            .disabled(availableProviders.map { !$0.contains(selectedProvider) } ?? false)
+            Divider()
+            agentMenuItem(title: L10n.shared.newTerminal, subtitle: L10n.shared.newShellDescription,
+                           icon: "terminal.fill", color: .secondary) {
+                showAgentMenu = false
+                sessionStore.createQuickSession()
             }
         }
         .padding(.vertical, 8)
-        .frame(width: 220)
-        .disabled(!sessionStore.canLaunchManagedAgent)
-    }
-
-    @ViewBuilder
-    private var claudeMenuContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            claudeMenuItem(title: L10n.shared.newSessionTitle, subtitle: L10n.shared.startFresh, icon: "plus.circle.fill", color: .green) {
-                launchClaude(mode: "new")
+        .frame(width: 246)
+        .task {
+            if let session = sessionStore.activeSession,
+               let provider = session.paneOwners[session.focusedPaneId]?.provider {
+                selectedProvider = provider
             }
-            claudeMenuItem(title: L10n.shared.continueTitle, subtitle: L10n.shared.lastConversation, icon: "arrow.right.circle.fill", color: .blue) {
-                launchClaude(mode: "continue")
-            }
-            claudeMenuItem(title: L10n.shared.resumeTitle, subtitle: L10n.shared.pickConversation, icon: "clock.arrow.circlepath", color: .orange) {
-                launchClaude(mode: "resume")
-            }
-
-            Divider().padding(.vertical, 4)
-
-            Toggle(isOn: $claudeUseChrome) {
-                Label(L10n.shared.useChrome, systemImage: "globe")
-                    .font(.system(size: 12))
-            }
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-
-            Toggle(isOn: $claudeSkipPermissions) {
-                Label(L10n.shared.skipPermissions, systemImage: "exclamationmark.shield.fill")
-                    .font(.system(size: 12))
-            }
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-
+            availableProviders = nil
+            let directory = sessionStore.activeSession?.workingDirectory ?? NSHomeDirectory()
+            let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+            let available = await Task.detached(priority: .utility) {
+                try? AgentLaunchEnvironment.resolve(shell: shell, directory: directory).availableProviders
+            }.value
+            guard !Task.isCancelled else { return }
+            availableProviders = available
         }
-        .padding(.vertical, 8)
-        .frame(width: 220)
-        .disabled(!sessionStore.canLaunchManagedAgent)
     }
 
     @ViewBuilder
@@ -980,7 +1004,7 @@ struct PanelContentView: View {
         }
     }
 
-    private func claudeMenuItem(title: String, subtitle: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+    private func agentMenuItem(title: String, subtitle: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: icon)

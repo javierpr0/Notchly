@@ -15,4 +15,19 @@ A synthetic Spanish sentence generated with the installed system voice was trans
 - Processing elapsed time: 0.235 seconds.
 - Expected Spanish words recognized; capture and insertion policy tests passed.
 
-The test is explicitly skipped on older macOS CI runners or if the local assets are not installed; it never downloads a model. Real download duration/storage delta and physical microphone permission remain device-dependent and require explicit interaction. The app exposes measurements when those actions are performed.
+The test is explicitly skipped on older macOS CI runners or if the local assets are not installed; it never downloads a model. Physical microphone permission remains device-dependent and requires explicit interaction. The app exposes measurements when those actions are performed.
+
+
+## Authorized installation validation (2026-12-05)
+
+The English (US) asset was initially missing. Using the same Apple AssetInventory installation flow as Notchly, the model was reserved and downloaded explicitly without accessing the microphone.
+
+- Installation elapsed time: 8.666 seconds.
+- Available disk space decreased by approximately 221,802,496 bytes (211.5 MiB).
+- Apple progress reported one completed file unit, not transferred byte counts. The disk figure is an observed volume delta, not a precise package size.
+- Asset status changed from supported to installed. All four existing Spanish locales were preserved.
+- The OS made the shared English asset available to nine English locale variants.
+
+A second test kept the temporary reservation active and passed synthetic English speech through the actual Notchly capture and transcription code: 2.553 seconds of audio, 225,136 buffered PCM bytes, 0.268 seconds of processing and the expected words recognized.
+
+The test released its own reservation, leaving the original reservations and Spanish assets unchanged. The system reclaimed the test English asset after release. Download times and storage deltas vary by connection, OS and available shared assets.

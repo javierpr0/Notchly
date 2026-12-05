@@ -1162,6 +1162,24 @@ class ClickThroughTerminalView: LocalProcessTerminalView {
         paste(self)
     }
 
+    func insertDictatedText(_ text: String) -> Bool {
+        let owner = currentOwner()
+        switch owner {
+        case .shell:
+            guard AgentProcessProbe.foregroundShell(pid: process.shellPid, descriptor: process.childfd),
+                  !getTerminal().isCurrentBufferAlternate else { return false }
+        case .agent(_, let identity):
+            guard tcgetpgrp(process.childfd) == identity.pid,
+                  let rows = extractTailLines(maxRows: Self.statusScanRows),
+                  TerminalStatusClassifier.evaluate(tailLines: rows, owner: owner, previous: lastTurnStatus).status == .idle else { return false }
+        default: return false
+        }
+        guard let packet = DictationInsertionPolicy.packet(text, bracketed: getTerminal().bracketedPasteMode) else { return false }
+        clearGhostText()
+        send(txt: packet)
+        return true
+    }
+
     private func pasteNativeImage() -> Bool {
         let owner = currentOwner()
         guard let provider = owner.provider, [.claude, .codex].contains(provider) else { return false }
@@ -1665,6 +1683,12 @@ class TerminalManager: NSObject, LocalProcessTerminalViewDelegate {
         for terminal in terminals.values {
             terminal.font = font
         }
+    }
+
+    func insertDictation(_ text: String, paneId: UUID, instanceId: UUID) -> Bool {
+        guard let view = terminals[paneId] as? ClickThroughTerminalView, view.agentInstanceId == instanceId,
+              SessionStore.shared.activeSession?.focusedPaneId == paneId else { return false }
+        return view.insertDictatedText(text)
     }
 
     func sendCommand(to paneId: UUID, command: String) {

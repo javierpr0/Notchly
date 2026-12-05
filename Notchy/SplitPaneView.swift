@@ -198,6 +198,9 @@ struct PaneControlsView: View {
     @State private var showPreviousOutput = false
     @State private var showPromptNavigation = false
     @State private var showImageAttachment = false
+    @State private var showDictation = false
+    @State private var dictationInstance: UUID?
+    private var dictationOwner: String { "dictation-" + paneId.uuidString }
     private var imageAttachmentOwner: String { "image-attachment-" + paneId.uuidString }
     private var promptNavigationOwner: String { "prompt-navigation-" + paneId.uuidString }
     private var previousOutputOwner: String { "previous-output-" + paneId.uuidString }
@@ -262,6 +265,21 @@ struct PaneControlsView: View {
                     .accessibilityLabel(L10n.shared.promptNavigation)
                     .popover(isPresented: $showPromptNavigation) { PromptNavigationView(paneId: paneId) }
             }
+            if TerminalManager.shared.terminalInstance(for: paneId) != nil {
+                Button {
+                    dictationInstance = TerminalManager.shared.terminalInstance(for: paneId)
+                    showDictation = dictationInstance != nil
+                } label: {
+                    Image(systemName: "mic").font(.system(size: 11)).foregroundStyle(DS.Color.textSecondary).frame(width: 20, height: 18)
+                }.buttonStyle(.plain)
+                    .help(L10n.shared.dictation)
+                    .accessibilityLabel(L10n.shared.dictation)
+                    .popover(isPresented: $showDictation) {
+                        if let instance = dictationInstance {
+                            LocalDictationView(paneId: paneId, instanceId: instance)
+                        }
+                    }
+            }
             controlButton(icon: .splitLeft, help: L10n.shared.splitRight + " (←)") {
                 sessionStore.splitFocusedPane(direction: .horizontal, placeNewBefore: true)
             }
@@ -298,11 +316,13 @@ struct PaneControlsView: View {
         .onChange(of: sessionStore.previousOutput(for: paneId) == nil) { if sessionStore.previousOutput(for: paneId) == nil { showPreviousOutput = false } }
         .onChange(of: showPromptNavigation) { sessionStore.setDialogVisible(showPromptNavigation, owner: promptNavigationOwner) }
         .onChange(of: showImageAttachment) { sessionStore.setDialogVisible(showImageAttachment, owner: imageAttachmentOwner) }
+        .onChange(of: showDictation) { sessionStore.setDialogVisible(showDictation, owner: dictationOwner) }
         .onChange(of: sessionStore.imageAttachments[paneId] == nil) { if sessionStore.imageAttachments[paneId] == nil { showImageAttachment = false } }
         .onDisappear {
             sessionStore.setDialogVisible(false, owner: previousOutputOwner)
             sessionStore.setDialogVisible(false, owner: promptNavigationOwner)
             sessionStore.setDialogVisible(false, owner: imageAttachmentOwner)
+            sessionStore.setDialogVisible(false, owner: dictationOwner)
         }
         .onHover { hovering in
             withAnimation(DS.Motion.swift) { isHovering = hovering }

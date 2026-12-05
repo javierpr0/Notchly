@@ -127,6 +127,20 @@ final class L10n {
     var quotaClaudeHint: String { isSpanish ? "Claude: abre /usage en su terminal o exporta el statusline oficial. No se accede a tokens." : "Claude: open /usage in its terminal or export the official statusline. No tokens are accessed." }
     var quotaOpenCodeHint: String { isSpanish ? "OpenCode Go: usa la clave local solo para la consulta oficial de Go." : "OpenCode Go: uses the local key only for the official Go usage request." }
     var quotaCodexHint: String { isSpanish ? "Codex: consulta su App Server local sin abrir hilos ni enviar prompts." : "Codex: reads its local App Server without opening threads or sending prompts." }
+    var dictation: String { isSpanish ? "Dictado local" : "Local dictation" }
+    var dictationHint: String { isSpanish ? "Audio en memoria, reconocimiento en el Mac, inserción sin ejecutar." : "Audio in memory, on-device recognition, insertion without executing." }
+    var dictationUnavailable: String { isSpanish ? "El reconocimiento local no está disponible en este dispositivo." : "On-device recognition is unavailable on this device." }
+    var dictationDownload: String { isSpanish ? "Descargar idioma" : "Download language" }
+    var dictationRelease: String { isSpanish ? "Liberar modelo" : "Release model" }
+    var dictationReleaseHint: String { isSpanish ? "macOS gestiona la eliminación física de los modelos compartidos." : "macOS manages physical removal of shared model assets." }
+    var dictationInstalled: String { isSpanish ? "Modelo instalado" : "Installed model" }
+    var dictationNotInstalled: String { isSpanish ? "Modelo no instalado" : "Model not installed" }
+    var dictationRecord: String { isSpanish ? "Grabar" : "Record" }
+    var dictationStop: String { isSpanish ? "Detener" : "Stop" }
+    var dictationRecording: String { isSpanish ? "Grabando" : "Recording" }
+    var dictationInsert: String { isSpanish ? "Insertar texto" : "Insert text" }
+    var dictationFailed: String { isSpanish ? "No se pudo completar. Comprueba el modelo, micrófono y estado del terminal." : "Could not complete. Check the model, microphone and terminal state." }
+    var dictationStorage: String { isSpanish ? "Cambio de espacio disponible (aprox.)" : "Available space change (approx.)" }
     var imageAttachment: String { isSpanish ? "Última imagen pegada" : "Last pasted image" }
     var imageAttachmentUnconfirmed: String { isSpanish ? "Pegado solicitado; el agente aún no lo ha confirmado." : "Paste requested; agent has not confirmed it." }
     var imageAttachmentClear: String { isSpanish ? "Quitar vista previa" : "Remove preview" }

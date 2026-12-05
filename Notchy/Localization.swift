@@ -98,6 +98,15 @@ final class L10n {
     var agentDefault: String { isSpanish ? "Predeterminado" : "Provider default" }
     var agentInvalidPreferences: String { isSpanish ? "Modelo o esfuerzo no válido" : "Invalid model or effort" }
     var agentModelNewOnly: String { isSpanish ? "Solo sesiones nuevas. El CLI valida disponibilidad." : "New sessions only. The CLI validates availability." }
+    var attentionCenter: String { isSpanish ? "Centro de atención" : "Agent attention" }
+    var attentionCenterHint: String { isSpanish ? "Agentes por prioridad. Selecciona uno para abrir su terminal." : "Agents by priority. Select one to open its terminal." }
+    var attentionEmpty: String { isSpanish ? "No hay agentes activos identificados." : "No identified active agents." }
+    var attentionWaiting: String { isSpanish ? "Necesita atención" : "Needs attention" }
+    var attentionWorking: String { isSpanish ? "Trabajando" : "Working" }
+    var attentionDone: String { isSpanish ? "Completado" : "Completed" }
+    var attentionIdle: String { isSpanish ? "Inactivo" : "Idle" }
+    var attentionUnknown: String { isSpanish ? "Desconocido" : "Unknown" }
+    var attentionInterrupted: String { isSpanish ? "Interrumpido" : "Interrupted" }
     var previousOutput: String { isSpanish ? "Salida anterior guardada" : "Previous saved output" }
     var previousOutputHint: String { isSpanish ? "Copia de solo lectura anterior a esta terminal. No forma parte de la salida actual." : "Read-only copy from before this terminal. Not part of the live output." }
     var reopenClosedTab: String { isSpanish ? "Reabrir pestaña cerrada" : "Reopen closed tab" }

@@ -116,7 +116,7 @@ struct PanelContentView: View {
 
     private var anyDialogVisible: Bool {
         showRestoreConfirmation || showAgentMenu || showTaskQueue || showSettings
-            || showPrivacySettings || showConversations || sessionStore.showCommandPalette || sessionStore.filePreview != nil
+            || showPrivacySettings || showConversations || sessionStore.showAttentionCenter || sessionStore.showCommandPalette || sessionStore.filePreview != nil
     }
 
     private var foregroundOpacity: Double {
@@ -442,6 +442,9 @@ struct PanelContentView: View {
         }
         .sheet(isPresented: $showPrivacySettings) { PrivacyControlsView(sessionStore: sessionStore) }
         .sheet(isPresented: $showConversations) { ExternalConversationView(sessionStore: sessionStore) }
+        .sheet(isPresented: $sessionStore.showAttentionCenter, onDismiss: { sessionStore.closeAttentionCenter() }) {
+            AgentAttentionView(sessionStore: sessionStore)
+        }
         .onChange(of: showConversations) {
             sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
         }
@@ -738,6 +741,11 @@ struct PanelContentView: View {
             }
             .disabled(availableProviders.map { !$0.contains(selectedProvider) } ?? false)
             Divider()
+            agentMenuItem(title: L10n.shared.attentionCenter, subtitle: L10n.shared.attentionCenterHint,
+                          icon: "eye.fill", color: .secondary) {
+                showAgentMenu = false
+                sessionStore.openAttentionCenter()
+            }
             agentMenuItem(title: L10n.shared.conversations, subtitle: L10n.shared.conversationResume,
                           icon: "clock.arrow.circlepath", color: .secondary) {
                 showAgentMenu = false

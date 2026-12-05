@@ -273,6 +273,15 @@ nonisolated struct TerminalSession: Identifiable, Sendable {
     }
 
     var paneWorkingStartedAt: [UUID: Date] = [:]
+    var paneStatusChangedAt: [UUID: Date] = [:]
+    var paneLastEvent: [UUID: String] = [:]
+
+    mutating func acknowledgeCompletions(at date: Date = Date()) {
+        for pane in paneStatuses.keys where paneStatuses[pane] == .taskCompleted {
+            paneStatuses[pane] = .idle
+            paneStatusChangedAt[pane] = date
+        }
+    }
     /// Ordered prompts delivered to this session's focused agent pane.
     var taskQueue = AgentTaskQueue()
     /// Short terminal-derived summary retained for the notch Copy action.
@@ -299,6 +308,8 @@ nonisolated struct TerminalSession: Identifiable, Sendable {
         paneOwners.removeValue(forKey: paneId)
         paneStatuses.removeValue(forKey: paneId)
         paneWorkingStartedAt.removeValue(forKey: paneId)
+        paneStatusChangedAt.removeValue(forKey: paneId)
+        paneLastEvent.removeValue(forKey: paneId)
     }
 
     func reviewablePane(_ paneId: UUID, notifiedInstance: UUID, liveInstance: UUID?) -> Bool {
@@ -591,5 +602,60 @@ nonisolated struct ClosedTabStack: Sendable {
         reopened.notificationsMuted = entry.muted
         reopened.plainShellOnly = true
         return reopened
+    }
+}
+
+
+nonisolated struct AgentAttentionEntry: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let sessionId: UUID
+    let provider: AgentProvider?
+    let project: String
+    let directory: String
+    let status: TerminalStatus
+    let since: Date
+    let lastEvent: String?
+
+    var priority: Int {
+        switch status {
+        case .waitingForInput: return 0
+        case .working: return 1
+        case .taskCompleted: return 2
+        case .unknown: return 3
+        case .interrupted: return 4
+        default: return 5
+        }
+    }
+
+    func elapsed(at date: Date) -> Int {
+        max(0, Int(min(date.timeIntervalSince(since), 31_536_000)))
+    }
+
+    static func collect(from sessions: [TerminalSession]) -> [Self] {
+        var rows: [Self] = []
+        for session in sessions where !session.isSleeping {
+            func visit(_ node: SplitNode) {
+                switch node {
+                case .pane(let pane, let directory):
+                    let owner = session.paneOwners[pane]
+                    let provider = owner?.provider ?? (session.authorizedConversationPanes.contains(pane) ? session.conversationRefs[pane]?.id.provider : nil)
+                    guard provider != nil || owner == .unknown else { return }
+                    let status = owner == .unknown || owner == nil ? TerminalStatus.unknown : (session.paneStatuses[pane] ?? .idle)
+                    rows.append(Self(id: pane, sessionId: session.id, provider: provider,
+                                     project: session.projectName, directory: directory,
+                                     status: status, since: session.paneStatusChangedAt[pane] ?? session.createdAt,
+                                     lastEvent: session.paneLastEvent[pane]))
+                case .split(_, _, let first, let second, _):
+                    visit(first)
+                    visit(second)
+                }
+            }
+            visit(session.splitRoot)
+        }
+        return rows.sorted {
+            if $0.priority != $1.priority { return $0.priority < $1.priority }
+            if $0.since != $1.since { return $0.since < $1.since }
+            return $0.id.uuidString < $1.id.uuidString
+        }
     }
 }

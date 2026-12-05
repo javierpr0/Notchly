@@ -647,11 +647,15 @@ struct NotchPillContent: View {
         let store = SessionStore.shared
         let status = store.activeSession?.terminalStatus
         return HStack(spacing: 9) {
-            Button { if let id = store.activeSessionId { store.reviewWaitingPane(id) } } label: {
+            Button { store.openAttentionCenter() } label: {
                 Image(systemName: "eye.fill")
             }
-            .disabled(store.activeSession?.waitingPaneForReview == nil)
-            .help(L10n.shared.reviewInput)
+            .help(L10n.shared.attentionCenter)
+            .accessibilityLabel(L10n.shared.attentionCenter)
+            .contextMenu {
+                Button(L10n.shared.reviewInput) { if let id = store.activeSessionId { store.reviewWaitingPane(id) } }
+                    .disabled(store.activeSession?.waitingPaneForReview == nil)
+            }
 
             Button { store.cancelActiveTask() } label: {
                 Image(systemName: "xmark.circle.fill")

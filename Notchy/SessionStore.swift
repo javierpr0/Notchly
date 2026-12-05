@@ -30,6 +30,7 @@ class SessionStore {
 
     var sessions: [TerminalSession] = []
     var activeSessionId: UUID?
+    var showAttentionCenter = false
     /// Sessions with output that arrived while they were not the active tab.
     /// Ephemeral (not persisted); cleared when the user opens the tab.
     var unreadSessionIds: Set<UUID> = []
@@ -524,10 +525,8 @@ class SessionStore {
             // Clear taskCompleted status on all panes when user opens the tab
             for paneId in sessions[index].paneStatuses.keys {
                 clearPaneNotification(paneId)
-                if sessions[index].paneStatuses[paneId] == .taskCompleted {
-                    sessions[index].paneStatuses[paneId] = .idle
-                }
             }
+            sessions[index].acknowledgeCompletions()
             NotificationCenter.default.post(name: .NotchyNotchStatusChanged, object: nil)
 
             // Expand terminal if collapsed when user taps a tab
@@ -772,6 +771,7 @@ class SessionStore {
         // A process replacement is not an agent completing its turn.
         terminalDidExit(paneId)
         sessions[index].paneOwners[paneId] = owner
+        sessions[index].paneStatusChangedAt[paneId] = Date()
     }
 
     func terminalDidExit(_ paneId: UUID) {
@@ -797,6 +797,8 @@ class SessionStore {
 
         let previousAggregate = sessions[index].terminalStatus
         sessions[index].paneStatuses[paneId] = status
+        sessions[index].paneStatusChangedAt[paneId] = Date()
+        if status == .working || status == .waitingForInput { sessions[index].paneLastEvent.removeValue(forKey: paneId) }
         let newAggregate = sessions[index].terminalStatus
         let sessionId = sessions[index].id
 
@@ -824,6 +826,7 @@ class SessionStore {
             playSound(named: "taskCompleted")
             sendNotification(title: title, body: body, sessionId: sessionId, paneId: paneId)
             sessions[index].lastCompletedSummary = info?.summary
+            sessions[index].paneLastEvent[paneId] = (info?.summary).map { ShellSafety.sanitizeForDisplay(String($0.prefix(160))) }
             paneCompletionInfo.removeValue(forKey: paneId)
             persistSessions()
         }
@@ -1090,6 +1093,8 @@ class SessionStore {
         sessions[index].paneStatuses.removeAll()
         sessions[index].paneOwners.removeAll()
         sessions[index].paneWorkingStartedAt.removeAll()
+        sessions[index].paneStatusChangedAt.removeAll()
+        sessions[index].paneLastEvent.removeAll()
         sessions[index].generation += 1
         updateSleepPrevention()
     }
@@ -1117,6 +1122,8 @@ class SessionStore {
         sessions[index].paneStatuses.removeAll()
         sessions[index].paneOwners.removeAll()
         sessions[index].paneWorkingStartedAt.removeAll()
+        sessions[index].paneStatusChangedAt.removeAll()
+        sessions[index].paneLastEvent.removeAll()
         sessions[index].isSleeping = true
         // hasStarted=false forces TerminalSessionView to re-spawn on next render.
         sessions[index].hasStarted = false
@@ -1277,6 +1284,25 @@ class SessionStore {
         startNextQueuedTaskIfPossible(for: sessions[index].id)
         updateSleepPrevention()
         persistSessions()
+    }
+
+    func openAttentionCenter() {
+        showAttentionCenter = true
+        setDialogVisible(true, owner: "attention-center")
+        NotificationCenter.default.post(name: .NotchyShowPanel, object: nil)
+    }
+
+    func closeAttentionCenter() {
+        showAttentionCenter = false
+        setDialogVisible(false, owner: "attention-center")
+    }
+
+    func visitAttentionEntry(_ entry: AgentAttentionEntry) {
+        guard let session = sessions.first(where: { $0.id == entry.sessionId }),
+              !session.isSleeping, session.splitRoot.containsPane(entry.id) else { return }
+        selectSession(entry.sessionId)
+        focusPane(entry.id)
+        closeAttentionCenter()
     }
 
     func focusPane(_ paneId: UUID) {

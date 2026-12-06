@@ -209,26 +209,28 @@ struct PanelContentView: View {
                     agentMenuContent
                 }
 
-                Button(action: { showTaskQueue.toggle() }) {
-                    ZStack(alignment: .topTrailing) {
-                        Image(systemName: "list.bullet")
-                            .font(.system(size: 11, weight: .semibold))
-                            .frame(width: 14, height: 14)
-                        if let count = sessionStore.activeSession?.taskQueue.pendingCount, count > 0 {
-                            Text("\(count)")
-                                .font(.system(size: 8, weight: .bold))
-                                .padding(2)
-                                .background(Circle().fill(DS.Color.accent))
-                                .offset(x: 5, y: -5)
+                if queuePresentation.showsButton {
+                    Button(action: { showTaskQueue.toggle() }) {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: "list.bullet")
+                                .font(.system(size: 11, weight: .semibold))
+                                .frame(width: 14, height: 14)
+                            if let count = sessionStore.activeSession?.taskQueue.pendingCount, count > 0 {
+                                Text("\(count)")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .padding(2)
+                                    .background(Circle().fill(DS.Color.accent))
+                                    .offset(x: 5, y: -5)
+                            }
                         }
+                        .dsChromeButton(isActive: showTaskQueue)
                     }
-                    .dsChromeButton(isActive: showTaskQueue)
-                }
-                .buttonStyle(.plain)
-                .help("Task queue")
-                .accessibilityLabel("Task queue")
-                .popover(isPresented: $showTaskQueue, arrowEdge: .bottom) {
-                    taskQueueContent
+                    .buttonStyle(.plain)
+                    .help(L10n.shared.queueTitle)
+                    .accessibilityLabel(L10n.shared.queueTitle)
+                    .popover(isPresented: $showTaskQueue, arrowEdge: .bottom) {
+                        taskQueueContent
+                    }
                 }
 
                 Button(action: { sessionStore.createQuickSession() }) {
@@ -450,6 +452,9 @@ struct PanelContentView: View {
         .onChange(of: showAgentMenu) {
             sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
         }
+        .onChange(of: queuePresentation.showsButton) {
+            if !queuePresentation.showsButton { showTaskQueue = false }
+        }
         .onChange(of: showTaskQueue) {
             sessionStore.setDialogVisible(anyDialogVisible, owner: Self.dialogOwner)
         }
@@ -541,6 +546,14 @@ struct PanelContentView: View {
         }
     }
 
+    private var queuePresentation: AgentQueuePresentation {
+        AgentQueuePresentation(canEnqueue: sessionStore.canEnqueueTask,
+                               hasTasks: !(sessionStore.activeSession?.taskQueue.tasks.isEmpty ?? true),
+                               persistenceUnavailable: sessionStore.queuePersistenceUnavailable,
+                               deliveryPaused: sessionStore.queueDeliveryPaused,
+                               hasRecovery: sessionStore.queueRecoveryBackupURL != nil)
+    }
+
     private var queueRejectionMessage: String? {
         switch sessionStore.activeSession?.taskQueue.rejection(for: queuedTaskDraft) {
         case .promptTooLarge: return L10n.shared.queuePromptTooLarge
@@ -552,11 +565,11 @@ struct PanelContentView: View {
 
     private var taskQueueContent: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Task queue")
+            Text(L10n.shared.queueTitle)
                 .font(.system(size: 13, weight: .semibold))
             if sessionStore.queuePersistenceUnavailable {
                 Text(L10n.shared.queuePersistenceUnavailable).font(.system(size: 11)).foregroundStyle(.secondary)
-            } else if !sessionStore.canEnqueueTask {
+            } else if queuePresentation.showsNeedsAgent {
                 Text(L10n.shared.queueNeedsAgent).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             if sessionStore.queueDeliveryPaused {
@@ -568,18 +581,21 @@ struct PanelContentView: View {
                 Text(L10n.shared.queueRecovered + "\n" + backup.path)
                     .font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled)
             }
-            TextField("Prompt for agent", text: $queuedTaskDraft, axis: .vertical)
-                .lineLimit(2...4)
-                .textFieldStyle(.roundedBorder)
-            if let message = queueRejectionMessage {
-                Text(message).font(.system(size: 11)).foregroundStyle(.secondary)
+            if queuePresentation.showsComposer {
+                TextField(L10n.shared.queuePromptPlaceholder, text: $queuedTaskDraft, axis: .vertical)
+                    .lineLimit(2...4)
+                    .textFieldStyle(.roundedBorder)
+                if let message = queueRejectionMessage {
+                    Text(message).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Button(L10n.shared.queueAddTask) {
+                    if sessionStore.enqueueTask(queuedTaskDraft) { queuedTaskDraft = "" }
+                }
+                .disabled(sessionStore.activeSession?.taskQueue.rejection(for: queuedTaskDraft) != nil)
             }
-            Button("Add task") {
-                if sessionStore.enqueueTask(queuedTaskDraft) { queuedTaskDraft = "" }
-            }
-            .disabled(!sessionStore.canEnqueueTask || sessionStore.activeSession?.taskQueue.rejection(for: queuedTaskDraft) != nil)
 
-            if let queue = sessionStore.activeSession?.taskQueue, !queue.tasks.isEmpty {
+            if let session = sessionStore.activeSession, !session.taskQueue.tasks.isEmpty {
+                let queue = session.taskQueue
                 Divider()
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
@@ -594,10 +610,19 @@ struct PanelContentView: View {
                                     if task.deliveryPhase == .preparing {
                                         Text(L10n.shared.queuePreparing).font(.system(size: 10)).foregroundStyle(.secondary)
                                     }
+                                    if task.state == .running {
+                                        Button(L10n.shared.queueCancelRunning) {
+                                            sessionStore.cancelQueuedTask(sessionId: session.id, taskId: task.id)
+                                        }
+                                        .font(.system(size: 10))
+                                        .disabled(sessionStore.queuePersistenceUnavailable)
+                                    }
                                     if let prompt = queue.retryPrompt(for: task.id) {
                                         Text(L10n.shared.queueUncertain).font(.system(size: 10)).foregroundStyle(.secondary)
-                                        Button(L10n.shared.queueReviewRetry) { queuedTaskDraft = prompt }
-                                            .font(.system(size: 10))
+                                        if queuePresentation.showsComposer {
+                                            Button(L10n.shared.queueReviewRetry) { queuedTaskDraft = prompt }
+                                                .font(.system(size: 10))
+                                        }
                                     }
                                 }
                             }
@@ -605,8 +630,8 @@ struct PanelContentView: View {
                     }
                 }
                 .frame(maxHeight: 260)
-            } else {
-                Text("Add prompts to run them one at a time when the agent is ready.")
+            } else if queuePresentation.showsComposer {
+                Text(L10n.shared.queueEmptyHint)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }

@@ -431,26 +431,18 @@ class SessionStore {
         sessions[currentIndex].generation += 1
     }
 
-    func cancelActiveTask() {
-        guard let id = activeSessionId,
-              let index = sessions.firstIndex(where: { $0.id == id }) else { return }
-        let running = sessions[index].taskQueue.runningTask
-        let paneId = running?.paneId ?? sessions[index].focusedPaneId
-        if running?.deliveryPhase != .preparing,
+    func cancelQueuedTask(sessionId: UUID, taskId: UUID) {
+        guard activeSessionId == sessionId, !queuePersistenceUnavailable,
+              let index = sessions.firstIndex(where: { $0.id == sessionId }),
+              let running = sessions[index].taskQueue.runningTask, running.id == taskId else { return }
+        if running.deliveryPhase != .preparing, let paneId = running.paneId,
            let endpoint = TerminalManager.shared.agentEndpoint(for: paneId),
            endpoint.snapshot.processVerified, endpoint.snapshot.processRunning,
-           running == nil || running?.agentInstanceId == endpoint.instanceId {
+           running.agentInstanceId == endpoint.instanceId {
             TerminalManager.shared.cancelAgentOperation(to: paneId, instanceId: endpoint.instanceId)
         }
         _ = sessions[index].taskQueue.cancelRunning()
         persistSessions()
-    }
-
-    func copyLatestResult() {
-        guard let summary = activeSession?.lastCompletedSummary,
-              !summary.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(summary, forType: .string)
     }
 
     func openActiveProject() {

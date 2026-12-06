@@ -645,7 +645,6 @@ struct NotchPillContent: View {
 
     private var quickActions: some View {
         let store = SessionStore.shared
-        let status = store.activeSession?.terminalStatus
         return HStack(spacing: 9) {
             Button { store.openAttentionCenter() } label: {
                 Image(systemName: "eye.fill")
@@ -657,28 +656,18 @@ struct NotchPillContent: View {
                     .disabled(store.activeSession?.waitingPaneForReview == nil)
             }
 
-            Button { store.cancelActiveTask() } label: {
-                Image(systemName: "xmark.circle.fill")
-            }
-            .disabled(status != .working && status != .waitingForInput)
-            .help("Cancel")
-
-            Button { store.copyLatestResult() } label: {
-                Image(systemName: "doc.on.doc")
-            }
-            .disabled(store.activeSession?.lastCompletedSummary == nil)
-            .help("Copy result")
-
             Button { store.openActiveProject() } label: {
                 Image(systemName: "folder")
             }
             .disabled(store.activeSession == nil)
-            .help("Open project")
+            .help(L10n.shared.openInFinder)
+            .accessibilityLabel(L10n.shared.openInFinder)
 
             Button { store.createQuickSession() } label: {
                 Image(systemName: "plus.circle")
             }
-            .help("New terminal")
+            .help(L10n.shared.newTerminal)
+            .accessibilityLabel(L10n.shared.newTerminal)
         }
         .buttonStyle(.plain)
         .font(.system(size: 13, weight: .semibold))

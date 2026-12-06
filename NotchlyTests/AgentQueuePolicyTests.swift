@@ -9,6 +9,45 @@ func readyAgentEndpoint(paneId: UUID = UUID(), instanceId: UUID = UUID()) -> Age
 
 @MainActor
 final class AgentQueuePolicyTests: XCTestCase {
+    func testQueuePresentationHidesUnsupportedEmptySession() {
+        let unsupported = AgentQueuePresentation(canEnqueue: false, hasTasks: false,
+                                                 persistenceUnavailable: false, deliveryPaused: false,
+                                                 hasRecovery: false)
+        XCTAssertFalse(unsupported.showsButton)
+        XCTAssertFalse(unsupported.showsComposer)
+        let compatible = AgentQueuePresentation(canEnqueue: true, hasTasks: false,
+                                                persistenceUnavailable: false, deliveryPaused: false,
+                                                hasRecovery: false)
+        XCTAssertTrue(compatible.showsButton)
+        XCTAssertTrue(compatible.showsComposer)
+        XCTAssertFalse(compatible.showsNeedsAgent)
+    }
+
+    func testQueuePresentationPreservesHistoryAndRecoveryWithoutComposer() {
+        let history = AgentQueuePresentation(canEnqueue: false, hasTasks: true,
+                                             persistenceUnavailable: false, deliveryPaused: false,
+                                             hasRecovery: false)
+        XCTAssertTrue(history.showsButton)
+        XCTAssertFalse(history.showsComposer)
+        XCTAssertTrue(history.showsNeedsAgent)
+        let recovery = AgentQueuePresentation(canEnqueue: false, hasTasks: false,
+                                              persistenceUnavailable: false, deliveryPaused: false,
+                                              hasRecovery: true)
+        XCTAssertTrue(recovery.showsButton)
+        XCTAssertFalse(recovery.showsComposer)
+    }
+
+    func testQueuePresentationBlocksComposerDuringStorageFailureOrPause() {
+        for (unavailable, paused) in [(true, false), (false, true), (true, true)] {
+            let state = AgentQueuePresentation(canEnqueue: true, hasTasks: false,
+                                               persistenceUnavailable: unavailable, deliveryPaused: paused,
+                                               hasRecovery: false)
+            XCTAssertTrue(state.showsButton)
+            XCTAssertFalse(state.showsComposer)
+            XCTAssertFalse(state.showsNeedsAgent)
+        }
+    }
+
     func testKernelArgumentsParserStopsBeforeEnvironmentAndRejectsTruncation() {
         var count: Int32 = 2
         var bytes = Data(bytes: &count, count: MemoryLayout<Int32>.size)

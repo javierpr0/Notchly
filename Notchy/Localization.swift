@@ -79,6 +79,11 @@ final class L10n {
     var privacyEraseFailed: String { isSpanish ? "No se pudieron borrar todos los archivos. Revisa los permisos e inténtalo de nuevo." : "Some files could not be deleted. Check permissions and try again." }
 
     var settings: String { isSpanish ? "Ajustes" : "Settings" }
+    var queueTitle: String { isSpanish ? "Cola de tareas" : "Task queue" }
+    var queuePromptPlaceholder: String { isSpanish ? "Prompt para el agente" : "Prompt for agent" }
+    var queueAddTask: String { isSpanish ? "Añadir tarea" : "Add task" }
+    var queueEmptyHint: String { isSpanish ? "Añade prompts para ejecutarlos uno a uno cuando el agente esté disponible." : "Add prompts to run them one at a time when the agent is ready." }
+    var queueCancelRunning: String { isSpanish ? "Cancelar tarea actual" : "Cancel current task" }
     var queueNeedsAgent: String { isSpanish ? "Inicia Claude u OpenCode desde Notchly para usar la cola." : "Start Claude or OpenCode from Notchly to use the queue." }
 
     var queuePromptTooLarge: String { isSpanish ? "El prompt supera 64 KiB. Se conserva el borrador." : "The prompt exceeds 64 KiB. Your draft is preserved." }

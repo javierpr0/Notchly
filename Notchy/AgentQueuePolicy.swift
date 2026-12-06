@@ -41,6 +41,26 @@ nonisolated enum AgentQueuePhase: String {
     case unmanaged, starting, ready, working, waiting, submitted, stopped
 }
 
+nonisolated struct AgentQueuePresentation: Equatable {
+    let canEnqueue: Bool
+    let hasTasks: Bool
+    let persistenceUnavailable: Bool
+    let deliveryPaused: Bool
+    let hasRecovery: Bool
+
+    var showsButton: Bool {
+        canEnqueue || hasTasks || persistenceUnavailable || deliveryPaused || hasRecovery
+    }
+
+    var showsComposer: Bool {
+        canEnqueue && !persistenceUnavailable && !deliveryPaused
+    }
+
+    var showsNeedsAgent: Bool {
+        !canEnqueue && !persistenceUnavailable && !deliveryPaused
+    }
+}
+
 nonisolated struct AgentPromptSnapshot {
     var processVerified: Bool
     var processRunning: Bool

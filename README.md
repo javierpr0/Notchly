@@ -25,6 +25,13 @@ Based on [Notchy](https://github.com/adamlyttleapps/notchy) by Adam Lyttle, with
 - **Centered resize** — panel grows equally from both sides, size persists across sessions
 - **Adjustable font size** — Cmd+/Cmd- to resize terminal text
 
+### What's new in v0.35.0
+
+- Seven supported coding-agent launchers with foreground process identity and safe review.
+- Local conversation resumption, attention center, usage and quota views, prompt navigation and project resource inventory.
+- Native image paste, on-device dictation, improved file previews and read-only Git review.
+- Universal macOS distribution signed and notarized with Ticketero LLC. [Full changelog](CHANGELOG.md#0350---2026-12-05) and [verification](docs/integration-verification.md).
+
 ### Coding agent integrations
 
 - Launch Claude Code, Codex, OpenCode, Hermes, Gemini CLI, Kiro or Grok Build from the agent menu when installed. Choose the default project agent, model and effort where supported. Agent identity is tied to the actual foreground process.
@@ -41,7 +48,7 @@ Agent availability, commands, models, quota sources and history formats depend o
 
 ### Download
 
-Download the latest `Notchly.dmg` from [Releases](https://github.com/javierpr0/Notchly/releases).
+Download [Notchly v0.35.0 (DMG)](https://github.com/javierpr0/Notchly/releases/download/v0.35.0/Notchly.dmg) for Apple Silicon and Intel, or browse [Releases](https://github.com/javierpr0/Notchly/releases). Requires macOS 26.0 or later.
 
 ### Distribution signing
 
@@ -74,7 +81,7 @@ bash scripts/release.sh 1.2.3
 
 The scripts require Swift/Python tests, the native terminal and permission-help fixtures and Debug/Release builds before packaging. Distribution additionally requires the Ticketero LLC Developer ID, hardened runtime, secure timestamps and accepted notarization of both the app and DMG. The staged and mounted app, signatures and Gatekeeper acceptance are verified. The result is `build-release/Notchly.dmg`; an optional second argument selects another build directory. The previous DMG is replaced only after all checks pass.
 
-Version control and publication are handled separately. CI uses the same signed packager and provides the generated appcast as an artifact for manual review and commit. The signing configuration and required CI secrets are documented in [Distribution](docs/distribution.md).
+Version control and publication are handled separately. CI uses the same signed packager and provides the generated appcast as an artifact for manual review and commit. The Sign Published Update workflow also signs an already notarized published DMG with the existing Sparkle key, without requiring Apple distribution credentials. The signing configuration and required CI secrets are documented in [Distribution](docs/distribution.md).
 
 ## History privacy
 
@@ -145,6 +152,13 @@ Basado en [Notchy](https://github.com/adamlyttleapps/notchy) por Adam Lyttle, co
 - **Redimensionado centrado** — el panel crece equitativamente desde ambos lados
 - **Tamano de fuente ajustable** — Cmd+/Cmd- para cambiar el tamano del texto
 
+### Novedades de v0.35.0
+
+- Lanzamiento de siete agentes compatibles con identificación del proceso activo y revisión segura.
+- Reanudación de conversaciones locales, centro de atención, consumo y cuotas, navegación de prompts e inventario de recursos.
+- Pegado nativo de imágenes, dictado local, vistas previas mejoradas y revisión Git de solo lectura.
+- Distribución universal para macOS firmada y notarizada con Ticketero LLC. [Cambios completos](CHANGELOG.md#0350---2026-12-05) y [verificación](docs/integration-verification.md).
+
 ### Integraciones de agentes de código
 
 - Inicia Claude Code, Codex, OpenCode, Hermes, Gemini CLI, Kiro o Grok Build desde el menú si están instalados. Elige agente predeterminado del proyecto, modelo y esfuerzo cuando sean compatibles. Se identifica el proceso real en primer plano.
@@ -161,7 +175,7 @@ La disponibilidad de agentes, comandos, modelos, cuotas e historiales depende de
 
 ### Descarga
 
-Descarga el ultimo `Notchly.dmg` desde [Releases](https://github.com/javierpr0/Notchly/releases).
+Descarga [Notchly v0.35.0 (DMG)](https://github.com/javierpr0/Notchly/releases/download/v0.35.0/Notchly.dmg) para Apple Silicon e Intel, o consulta [Releases](https://github.com/javierpr0/Notchly/releases). Requiere macOS 26.0 o posterior.
 
 ### Firma de distribución
 
@@ -194,7 +208,7 @@ bash scripts/release.sh 1.2.3
 
 Los scripts exigen tests Swift/Python, los fixtures nativos de terminal y ayuda de permisos y builds Debug/Release antes de empaquetar. La distribución exige firma Developer ID de Ticketero LLC, hardened runtime, timestamps seguros y notarización aceptada de la app y el DMG. Se comprueban las firmas, la app copiada y montada y la aceptación de Gatekeeper. El resultado queda en `build-release/Notchly.dmg`; el segundo argumento opcional permite otro directorio de build. El DMG anterior se sustituye solo cuando pasan todas las comprobaciones.
 
-El versionado y la publicación se gestionan por separado. CI usa el mismo empaquetador firmado y entrega el appcast para revisión y commit manual. Consulta [Configuración de distribución](docs/distribution.md) para la identidad y los secretos requeridos.
+El versionado y la publicación se gestionan por separado. CI usa el mismo empaquetador firmado y entrega el appcast para revisión y commit manual. El workflow Sign Published Update permite firmar un DMG publicado y notarizado con la clave Sparkle existente, sin necesitar credenciales de distribución de Apple. Consulta [Configuración de distribución](docs/distribution.md) para la identidad y los secretos requeridos.
 
 ## Privacidad del historial
 

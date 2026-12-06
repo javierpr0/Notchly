@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-05
+
 ### Added
 - Multi-agent launch and process identity for seven providers, project agent preference, supported model and effort options.
 - Explicit local conversation discovery and exact-ID resumption for Claude, Codex, OpenCode and Hermes; closed tab layout recovery and bounded previous output.
@@ -404,7 +406,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Global backtick hotkey to toggle panel
 - Pin panel open option
 
-[Unreleased]: https://github.com/javierpr0/notchly/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/javierpr0/notchly/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/javierpr0/notchly/compare/v0.34.0...v0.35.0
 [0.33.1]: https://github.com/javierpr0/notchly/compare/v0.33.0...v0.33.1
 [0.33.0]: https://github.com/javierpr0/notchly/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/javierpr0/notchly/compare/v0.31.1...v0.32.0

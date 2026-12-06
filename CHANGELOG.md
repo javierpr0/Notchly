@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.35.1] - 2026-12-05
+
+### Changed
+- Simplified notch quick actions: keep agent attention, open project and new terminal, removing global cancel and copy result shortcuts.
+- Show the task queue only when a managed agent, existing tasks or recovery information makes it useful.
+
+### Fixed
+- Hide the prompt composer when the queue cannot accept tasks; keep history and recovery information accessible.
+- Localize all queue controls and labels in English and Spanish.
+- Contextual cancellation targets the exact running queue task and verifies its process identity.
+
 ## [0.35.0] - 2026-12-05
 
 ### Added
@@ -406,7 +417,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Global backtick hotkey to toggle panel
 - Pin panel open option
 
-[Unreleased]: https://github.com/javierpr0/notchly/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/javierpr0/notchly/compare/v0.35.1...HEAD
+[0.35.1]: https://github.com/javierpr0/notchly/compare/v0.35.0...v0.35.1
 [0.35.0]: https://github.com/javierpr0/notchly/compare/v0.34.0...v0.35.0
 [0.33.1]: https://github.com/javierpr0/notchly/compare/v0.33.0...v0.33.1
 [0.33.0]: https://github.com/javierpr0/notchly/compare/v0.32.0...v0.33.0

@@ -25,12 +25,11 @@ Based on [Notchy](https://github.com/adamlyttleapps/notchy) by Adam Lyttle, with
 - **Centered resize** — panel grows equally from both sides, size persists across sessions
 - **Adjustable font size** — Cmd+/Cmd- to resize terminal text
 
-### What's new in v0.35.0
+### What's new in v0.35.1
 
-- Seven supported coding-agent launchers with foreground process identity and safe review.
-- Local conversation resumption, attention center, usage and quota views, prompt navigation and project resource inventory.
-- Native image paste, on-device dictation, improved file previews and read-only Git review.
-- Universal macOS distribution signed and notarized with Ticketero LLC. [Full changelog](CHANGELOG.md#0350---2026-12-05) and [verification](docs/integration-verification.md).
+- Simpler notch quick actions: agent attention, open project and new terminal.
+- Context-aware task queue: hide unused controls, preserve history and recovery information, and localize the entire popover.
+- [Full changelog](CHANGELOG.md#0351---2026-12-05). The multi-agent integrations introduced in v0.35.0 remain available below.
 
 ### Coding agent integrations
 
@@ -48,7 +47,7 @@ Agent availability, commands, models, quota sources and history formats depend o
 
 ### Download
 
-Download [Notchly v0.35.0 (DMG)](https://github.com/javierpr0/Notchly/releases/download/v0.35.0/Notchly.dmg) for Apple Silicon and Intel, or browse [Releases](https://github.com/javierpr0/Notchly/releases). Requires macOS 26.0 or later.
+Download [Notchly v0.35.1 (DMG)](https://github.com/javierpr0/Notchly/releases/download/v0.35.1/Notchly.dmg) for Apple Silicon and Intel, or browse [Releases](https://github.com/javierpr0/Notchly/releases). Requires macOS 26.0 or later.
 
 ### Distribution signing
 
@@ -152,12 +151,11 @@ Basado en [Notchy](https://github.com/adamlyttleapps/notchy) por Adam Lyttle, co
 - **Redimensionado centrado** — el panel crece equitativamente desde ambos lados
 - **Tamano de fuente ajustable** — Cmd+/Cmd- para cambiar el tamano del texto
 
-### Novedades de v0.35.0
+### Novedades de v0.35.1
 
-- Lanzamiento de siete agentes compatibles con identificación del proceso activo y revisión segura.
-- Reanudación de conversaciones locales, centro de atención, consumo y cuotas, navegación de prompts e inventario de recursos.
-- Pegado nativo de imágenes, dictado local, vistas previas mejoradas y revisión Git de solo lectura.
-- Distribución universal para macOS firmada y notarizada con Ticketero LLC. [Cambios completos](CHANGELOG.md#0350---2026-12-05) y [verificación](docs/integration-verification.md).
+- Acciones rápidas simplificadas: centro de atención, abrir proyecto y nueva terminal.
+- Cola de tareas contextual: oculta controles inutilizables, conserva historial y recuperación, y está completamente traducida.
+- [Cambios completos](CHANGELOG.md#0351---2026-12-05). Las integraciones multiagente de v0.35.0 se mantienen.
 
 ### Integraciones de agentes de código
 
@@ -175,7 +173,7 @@ La disponibilidad de agentes, comandos, modelos, cuotas e historiales depende de
 
 ### Descarga
 
-Descarga [Notchly v0.35.0 (DMG)](https://github.com/javierpr0/Notchly/releases/download/v0.35.0/Notchly.dmg) para Apple Silicon e Intel, o consulta [Releases](https://github.com/javierpr0/Notchly/releases). Requiere macOS 26.0 o posterior.
+Descarga [Notchly v0.35.1 (DMG)](https://github.com/javierpr0/Notchly/releases/download/v0.35.1/Notchly.dmg) para Apple Silicon e Intel, o consulta [Releases](https://github.com/javierpr0/Notchly/releases). Requiere macOS 26.0 o posterior.
 
 ### Firma de distribución
 

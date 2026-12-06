@@ -42,6 +42,12 @@ The release job requires these GitHub Actions secrets:
 
 The import and signing steps fail when a required credential is missing or the certificate does not match Ticketero LLC. Secrets must be configured by the authorized repository owner. The temporary keychain and .p8 are removed even on failure. Never write these secrets into workflow source, logs or documentation.
 
+## Sparkle signing for an already published release
+
+When the DMG was built, signed and notarized locally, run the manual GitHub Actions workflow **Sign Published Update** on main. Supply the version without `v` and the SHA256 of the exact published `Notchly.dmg`. The workflow requires only the existing `SPARKLE_PRIVATE_KEY` secret, not Apple distribution credentials.
+
+It refuses drafts, prereleases, any version other than the latest stable release, and mismatching asset metadata or bytes. It checks the Developer ID, notarization tickets, mounted app version and embedded Sparkle public key before using the secret in a temporary file. EdDSA is then verified independently with the embedded public key. Only the generated appcast is uploaded as an artifact; the release asset and repository remain unchanged. Review the appcast artifact and commit the exact signed enclosure before announcing the update to installed apps.
+
 ## Verification
 
 ```bash

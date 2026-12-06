@@ -1,0 +1,128 @@
+name: Sign Published Update
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published version without v (MAJOR.MINOR.PATCH)
+        required: true
+        type: string
+      sha256:
+        description: Verified SHA256 of published Notchly.dmg
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  appcast:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode and resolve pinned Sparkle tools
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -resolvePackageDependencies -project Notchy.xcodeproj \
+            -scheme Notchy -derivedDataPath "$RUNNER_TEMP/sparkle-build" \
+            -onlyUsePackageVersionsFromResolvedFile
+
+      - name: Download and verify the published DMG
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          EXPECTED_SHA: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{64}$ ]]
+          DIR="$RUNNER_TEMP/notchly-published-update"
+          mkdir -m 700 "$DIR"
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$DIR/release.json"
+          python3 scripts/published-update.py --release "$DIR/release.json" \
+            --repo "$GITHUB_REPOSITORY" --version "$VERSION" --sha256 "$EXPECTED_SHA" > "$DIR/metadata.json"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern Notchly.dmg --dir "$DIR"
+          python3 scripts/published-update.py --release "$DIR/release.json" \
+            --repo "$GITHUB_REPOSITORY" --version "$VERSION" --sha256 "$EXPECTED_SHA" \
+            --dmg "$DIR/Notchly.dmg" > "$DIR/metadata.json"
+
+          codesign --verify --strict "$DIR/Notchly.dmg"
+          xcrun stapler validate "$DIR/Notchly.dmg"
+          hdiutil verify "$DIR/Notchly.dmg"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$DIR/Notchly.dmg"
+          check_identity() {
+            local metadata
+            metadata=$(codesign --display --verbose=4 "$1" 2>&1)
+            grep -Fxq 'Authority=Developer ID Application: Ticketero LLC (9Y4W6PM474)' <<< "$metadata"
+            grep -Fxq 'TeamIdentifier=9Y4W6PM474' <<< "$metadata"
+            grep -q '^Timestamp=' <<< "$metadata"
+            if [[ "${2:-0}" == 1 ]]; then
+              grep -Eq 'flags=.*\(runtime\)' <<< "$metadata"
+            fi
+          }
+          check_identity "$DIR/Notchly.dmg"
+          MOUNT=$(mktemp -d "$RUNNER_TEMP/notchly-update-mount.XXXXXX")
+          MOUNT=$(cd "$MOUNT" && pwd -P)
+          trap 'rmdir "$MOUNT"' EXIT
+          hdiutil attach -readonly -nobrowse -mountpoint "$MOUNT" "$DIR/Notchly.dmg"
+          cleanup_mount() {
+            for attempt in 1 2 3; do
+              if hdiutil detach "$MOUNT" -quiet; then
+                rmdir "$MOUNT"
+                return
+              fi
+              sleep 1
+            done
+            return 1
+          }
+          trap cleanup_mount EXIT
+          APP="$MOUNT/Notchly.app"
+          PLIST="$APP/Contents/Info.plist"
+          codesign --verify --deep --strict "$APP"
+          check_identity "$APP" 1
+          xcrun stapler validate "$APP"
+          [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")" == 'com.emac.notchly' ]]
+          [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")" == "$VERSION" ]]
+          [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")" == "$VERSION" ]]
+          PUBLIC_KEY=$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$PLIST")
+          [[ "$PUBLIC_KEY" == "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' Notchy/Info.plist)" ]]
+          printf '%s\n' "$PUBLIC_KEY" > "$DIR/public-key"
+
+      - name: Sign the verified update and generate appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          : "${SPARKLE_PRIVATE_KEY:?Missing existing Sparkle signing key}"
+          DIR="$RUNNER_TEMP/notchly-published-update"
+          SIGN_UPDATE=$(find "$RUNNER_TEMP/sparkle-build/SourcePackages/artifacts" -path '*/Sparkle/bin/sign_update' -type f -print -quit)
+          test -x "$SIGN_UPDATE"
+          umask 077
+          KEY_FILE=$(mktemp "$RUNNER_TEMP/notchly-sparkle.XXXXXX")
+          trap 'rm -f "$KEY_FILE"' EXIT
+          printf '%s\n' "$SPARKLE_PRIVATE_KEY" > "$KEY_FILE"
+          unset SPARKLE_PRIVATE_KEY
+          SIGNATURE=$("$SIGN_UPDATE" -f "$KEY_FILE" -p "$DIR/Notchly.dmg")
+          rm -f "$KEY_FILE"
+          PUBLIC_KEY=$(cat "$DIR/public-key")
+          swift scripts/verify-sparkle-signature.swift "$DIR/Notchly.dmg" "$PUBLIC_KEY" "$SIGNATURE"
+          SIZE=$(jq -er '.size' "$DIR/metadata.json")
+          python3 scripts/update-appcast.py --version "$VERSION" \
+            --pub-date "$(jq -er '.pub_date' "$DIR/metadata.json")" \
+            --url "$(jq -er '.url' "$DIR/metadata.json")" --length "$SIZE" \
+            --signature-line "sparkle:edSignature=\"$SIGNATURE\" length=\"$SIZE\"" \
+            --release-notes-url "$(jq -er '.notes' "$DIR/metadata.json")"
+
+      - name: Upload signed appcast for manual review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appcast-v${{ inputs.version }}
+          path: appcast.xml
+          if-no-files-found: error
+          retention-days: 30

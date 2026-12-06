@@ -1,10 +1,19 @@
-<?xml version="1.0" encoding="utf-8"?>
-<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<?xml version='1.0' encoding='utf-8'?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
         <title>Notchly</title>
         <link>https://github.com/javierpr0/notchly</link>
         <description>Most recent changes with links to updates.</description>
         <language>en</language>
+        <item>
+            <title>Version 0.35.0</title>
+            <sparkle:version>0.35.0</sparkle:version>
+            <sparkle:shortVersionString>0.35.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.35.0</sparkle:releaseNotesLink>
+            <pubDate>Sun, 06 Dec 2026 00:28:25 +0000</pubDate>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.35.0/Notchly.dmg" sparkle:edSignature="aiKM/hxVF4Laf2YNkhlzsqOtEznS6l0PM2hDvuIDT/ELBzkDPUmcTIsSZx7tLoCazuLZ31Ow2dMAsgKg9584Bg==" length="7575880" type="application/octet-stream" />
+        </item>
         <item>
             <title>Version 0.34.0</title>
             <sparkle:version>0.34.0</sparkle:version>
@@ -12,7 +21,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.34.0</sparkle:releaseNotesLink>
             <pubDate>Tue, 25 Aug 2026 03:40:48 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.34.0/Notchly.dmg" sparkle:edSignature="0KuedK1DU7VJD+rUs5XLlVgEl2nRLbPNn/Avnty8LoZMtIVD7tiMPMjF8KDyDiOtPStpy9e2NeCJLAGC4ssyCw==" length="4673058" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.34.0/Notchly.dmg" sparkle:edSignature="0KuedK1DU7VJD+rUs5XLlVgEl2nRLbPNn/Avnty8LoZMtIVD7tiMPMjF8KDyDiOtPStpy9e2NeCJLAGC4ssyCw==" length="4673058" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.33.1</title>
@@ -21,7 +30,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.33.1</sparkle:releaseNotesLink>
             <pubDate>Wed, 05 Aug 2026 15:49:32 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.33.1/Notchly.dmg" sparkle:edSignature="+NtbchmDfFSEaQTcP5v7IPRIIAp80fPBWfSLvH496Kak+gZl3qg0aope297Ca1UXiuj6OaLUX8hCN+lCwA7rDA==" length="4535875" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.33.1/Notchly.dmg" sparkle:edSignature="+NtbchmDfFSEaQTcP5v7IPRIIAp80fPBWfSLvH496Kak+gZl3qg0aope297Ca1UXiuj6OaLUX8hCN+lCwA7rDA==" length="4535875" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.33.0</title>
@@ -30,7 +39,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.33.0</sparkle:releaseNotesLink>
             <pubDate>Fri, 17 Jul 2026 05:50:31 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.33.0/Notchly.dmg" sparkle:edSignature="pGwQTGHwRiUvBzx3BDGyJsJXP9JtLRDcmFBuL+EtZI75fGVGotUUnFu7yx2eiH9WTn/DPbbRax1Naw+h/K4GBQ==" length="4523283" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.33.0/Notchly.dmg" sparkle:edSignature="pGwQTGHwRiUvBzx3BDGyJsJXP9JtLRDcmFBuL+EtZI75fGVGotUUnFu7yx2eiH9WTn/DPbbRax1Naw+h/K4GBQ==" length="4523283" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.32.0</title>
@@ -39,7 +48,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.32.0</sparkle:releaseNotesLink>
             <pubDate>Thu, 16 Jul 2026 21:23:06 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.32.0/Notchly.dmg" sparkle:edSignature="Ah7qbWS/W2mivtYAjAt2ZTPbetp6M7VJG+dhsKrZeIvy8PB49FpZROMtGAxnVYPy2JlsnsnQlK7vUAnMXo/NAw==" length="4490573" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.32.0/Notchly.dmg" sparkle:edSignature="Ah7qbWS/W2mivtYAjAt2ZTPbetp6M7VJG+dhsKrZeIvy8PB49FpZROMtGAxnVYPy2JlsnsnQlK7vUAnMXo/NAw==" length="4490573" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.31.1</title>
@@ -48,7 +57,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.31.1</sparkle:releaseNotesLink>
             <pubDate>Thu, 02 Jul 2026 23:05:31 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.31.1/Notchly.dmg" sparkle:edSignature="Bkqet9N5aLUnnGOVX2U263XvK/QXZJOdKdUNLq8y8LXvl7zvMkjepiIrFHqILKNFyZFjAEdnEoP8nhjPzdRpAA==" length="4410373" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.31.1/Notchly.dmg" sparkle:edSignature="Bkqet9N5aLUnnGOVX2U263XvK/QXZJOdKdUNLq8y8LXvl7zvMkjepiIrFHqILKNFyZFjAEdnEoP8nhjPzdRpAA==" length="4410373" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.31.0</title>
@@ -57,7 +66,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.31.0</sparkle:releaseNotesLink>
             <pubDate>Thu, 02 Jul 2026 17:46:33 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.31.0/Notchly.dmg" sparkle:edSignature="zc6+zgQ5FZolE95g6LFbp21GF+ar0YV7vdtaJCKoilh0ka3DR5MOkHN8f+FVvBbXal2m6J4d4YWi+GeyvtChAg==" length="4407373" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.31.0/Notchly.dmg" sparkle:edSignature="zc6+zgQ5FZolE95g6LFbp21GF+ar0YV7vdtaJCKoilh0ka3DR5MOkHN8f+FVvBbXal2m6J4d4YWi+GeyvtChAg==" length="4407373" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.30.0</title>
@@ -66,7 +75,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.30.0</sparkle:releaseNotesLink>
             <pubDate>Thu, 02 Jul 2026 15:27:29 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.30.0/Notchly.dmg" sparkle:edSignature="3IeZkpzZWksL2ReFsDi5/kpmp5wFdYmzkfoNYTiUAZx8JnIJv52IN3cBRgj5mIL2TPNhNNyB7blcGy5zDAxJAA==" length="4395065" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.30.0/Notchly.dmg" sparkle:edSignature="3IeZkpzZWksL2ReFsDi5/kpmp5wFdYmzkfoNYTiUAZx8JnIJv52IN3cBRgj5mIL2TPNhNNyB7blcGy5zDAxJAA==" length="4395065" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.29.1</title>
@@ -75,7 +84,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.29.1</sparkle:releaseNotesLink>
             <pubDate>Thu, 02 Jul 2026 00:59:13 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.29.1/Notchly.dmg" sparkle:edSignature="zeknxtA1h4c08Pcw0ap9FmVOPBI6zTd0qt9D9ZC2Ng+MeYRVqsqV0QG6S/zKCoHQv7XbofGdiBFQ1+4QmJYCAQ==" length="4615185" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.29.1/Notchly.dmg" sparkle:edSignature="zeknxtA1h4c08Pcw0ap9FmVOPBI6zTd0qt9D9ZC2Ng+MeYRVqsqV0QG6S/zKCoHQv7XbofGdiBFQ1+4QmJYCAQ==" length="4615185" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.29.0</title>
@@ -84,7 +93,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.29.0</sparkle:releaseNotesLink>
             <pubDate>Thu, 02 Jul 2026 00:18:59 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.29.0/Notchly.dmg" sparkle:edSignature="eTFNVO0j+KmsS5YAIR3NXAQVqNYJg3LcGs3bGC8L3G6Cyh2ldsZ5qhCtuZVthWoHCmUyTEf/5KABgsL+ZzXJCQ==" length="4611655" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.29.0/Notchly.dmg" sparkle:edSignature="eTFNVO0j+KmsS5YAIR3NXAQVqNYJg3LcGs3bGC8L3G6Cyh2ldsZ5qhCtuZVthWoHCmUyTEf/5KABgsL+ZzXJCQ==" length="4611655" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.28.3</title>
@@ -93,7 +102,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.28.3</sparkle:releaseNotesLink>
             <pubDate>Fri, 26 Jun 2026 00:55:47 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.28.3/Notchly.dmg" sparkle:edSignature="rhoSmf+oeTxf/DTzhMWX5+W5uwsVpEjc7VAGv1DE/CCrNXCcpepv7CHTIuPtzhJi5BddvsM3I5jAnkKnU5DGCw==" length="4396980" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.28.3/Notchly.dmg" sparkle:edSignature="rhoSmf+oeTxf/DTzhMWX5+W5uwsVpEjc7VAGv1DE/CCrNXCcpepv7CHTIuPtzhJi5BddvsM3I5jAnkKnU5DGCw==" length="4396980" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.28.2</title>
@@ -102,7 +111,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.28.2</sparkle:releaseNotesLink>
             <pubDate>Fri, 26 Jun 2026 00:45:57 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.28.2/Notchly.dmg" sparkle:edSignature="XW7Z/j9uFqcg2sVcC9sfW0sQx5rVC8GZBCFqyBGYHu6A7nffDB/+pzH/3jlyj8CcM/PB5/YyMrRlP9w4dLgGAg==" length="4396725" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.28.2/Notchly.dmg" sparkle:edSignature="XW7Z/j9uFqcg2sVcC9sfW0sQx5rVC8GZBCFqyBGYHu6A7nffDB/+pzH/3jlyj8CcM/PB5/YyMrRlP9w4dLgGAg==" length="4396725" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.28.1</title>
@@ -111,7 +120,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.28.1</sparkle:releaseNotesLink>
             <pubDate>Fri, 26 Jun 2026 00:24:41 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.28.1/Notchly.dmg" sparkle:edSignature="kf+07ZJjChJmzwy9kXh86aBoZrmAtSpge9FynYH3FgN9FjqRs1kQ37/rGNoxhhK6cHI8p/LpfPJsBh+RSsP2DQ==" length="4397492" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.28.1/Notchly.dmg" sparkle:edSignature="kf+07ZJjChJmzwy9kXh86aBoZrmAtSpge9FynYH3FgN9FjqRs1kQ37/rGNoxhhK6cHI8p/LpfPJsBh+RSsP2DQ==" length="4397492" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.28.0</title>
@@ -120,7 +129,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.28.0</sparkle:releaseNotesLink>
             <pubDate>Wed, 24 Jun 2026 05:23:40 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.28.0/Notchly.dmg" sparkle:edSignature="OmSmMq5nUuf9iEezUWzT0BIn3Iw+ZKQTbt3viDsOrFUk+YoGvDj3FCyq+abz+V6c14oXMchOtNusmLCeXBNRCA==" length="4390646" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.28.0/Notchly.dmg" sparkle:edSignature="OmSmMq5nUuf9iEezUWzT0BIn3Iw+ZKQTbt3viDsOrFUk+YoGvDj3FCyq+abz+V6c14oXMchOtNusmLCeXBNRCA==" length="4390646" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.27.0</title>
@@ -129,7 +138,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.27.0</sparkle:releaseNotesLink>
             <pubDate>Fri, 19 Jun 2026 17:58:22 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.27.0/Notchly.dmg" sparkle:edSignature="P2S0GB73aYATIE6/y4X9Sr7DszOdUO8s/BQbyBd3LFFUK7tHu6y/nYIf9AowputP5qvuyEKPf9s7ZkPtvVUTBA==" length="4388203" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.27.0/Notchly.dmg" sparkle:edSignature="P2S0GB73aYATIE6/y4X9Sr7DszOdUO8s/BQbyBd3LFFUK7tHu6y/nYIf9AowputP5qvuyEKPf9s7ZkPtvVUTBA==" length="4388203" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.26.1</title>
@@ -138,7 +147,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.26.1</sparkle:releaseNotesLink>
             <pubDate>Fri, 19 Jun 2026 16:09:02 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.26.1/Notchly.dmg" sparkle:edSignature="Kc4IfPkUbiFUakVH/YZSrl/VQSyxvFP2SUPZQ71r/0MOv8f0p9hLy6zJXphFVqtMORgUj9qYZ0caNqvFy4DLCQ==" length="4367912" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.26.1/Notchly.dmg" sparkle:edSignature="Kc4IfPkUbiFUakVH/YZSrl/VQSyxvFP2SUPZQ71r/0MOv8f0p9hLy6zJXphFVqtMORgUj9qYZ0caNqvFy4DLCQ==" length="4367912" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.26.0</title>
@@ -147,7 +156,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.26.0</sparkle:releaseNotesLink>
             <pubDate>Wed, 17 Jun 2026 22:55:02 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.26.0/Notchly.dmg" sparkle:edSignature="Y6OAb7iGZezZrtnfevQYg/q5rQLwzMFwbg/mJyWE/xNWgAImjlnoOcFfZRijHSG3U2Yt2hewXYx3/iBOVjBSBA==" length="4349446" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.26.0/Notchly.dmg" sparkle:edSignature="Y6OAb7iGZezZrtnfevQYg/q5rQLwzMFwbg/mJyWE/xNWgAImjlnoOcFfZRijHSG3U2Yt2hewXYx3/iBOVjBSBA==" length="4349446" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.25.0</title>
@@ -156,7 +165,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.25.0</sparkle:releaseNotesLink>
             <pubDate>Wed, 17 Jun 2026 18:03:08 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.25.0/Notchly.dmg" sparkle:edSignature="+mTf+EijMFyJfP3gjd8RkLw6v+veEic7RkLeZdGe7Gqumy6uklZP+fych5QSoyyIx1fGrCVQZV9F2s6dH+gSBw==" length="4330411" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.25.0/Notchly.dmg" sparkle:edSignature="+mTf+EijMFyJfP3gjd8RkLw6v+veEic7RkLeZdGe7Gqumy6uklZP+fych5QSoyyIx1fGrCVQZV9F2s6dH+gSBw==" length="4330411" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.24.0</title>
@@ -165,7 +174,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.24.0</sparkle:releaseNotesLink>
             <pubDate>Wed, 03 Jun 2026 00:13:07 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.24.0/Notchly.dmg" sparkle:edSignature="lezi0Jvl37yOFuyt+nrHioI22LGL4iOcd/nB5KjIBHAX203fsYMveWBYF/T3BKPnvz1Sh/EKZeYmXzj2JiTsCA==" length="4381975" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.24.0/Notchly.dmg" sparkle:edSignature="lezi0Jvl37yOFuyt+nrHioI22LGL4iOcd/nB5KjIBHAX203fsYMveWBYF/T3BKPnvz1Sh/EKZeYmXzj2JiTsCA==" length="4381975" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.23.2</title>
@@ -174,7 +183,7 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.23.2</sparkle:releaseNotesLink>
             <pubDate>Fri, 29 May 2026 21:12:23 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.23.2/Notchly.dmg" sparkle:edSignature="A+h5DcuQznGUi7ZEzI3CK9LsFe8ntcQO0aJfpj7mfybbstbY/hL0C8wx3+FsshcLALRPYtWlevpX2bXfYbKEAQ==" length="4289147" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.23.2/Notchly.dmg" sparkle:edSignature="A+h5DcuQznGUi7ZEzI3CK9LsFe8ntcQO0aJfpj7mfybbstbY/hL0C8wx3+FsshcLALRPYtWlevpX2bXfYbKEAQ==" length="4289147" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.23.1</title>
@@ -183,7 +192,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.23.1</sparkle:releaseNotesLink>
             <pubDate>Fri, 29 May 2026 05:17:46 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.23.1/Notchly.dmg" sparkle:edSignature="JkvTjPwbga0EHTnfGxfA23dZ/R0v1bXqSsmAwPD1Qyy5fQ05/vM+H5TNb0zDQXNDl/Mh9lU42Tc0SiBQGHX+Cw==" length="4286953" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.23.1/Notchly.dmg" sparkle:edSignature="JkvTjPwbga0EHTnfGxfA23dZ/R0v1bXqSsmAwPD1Qyy5fQ05/vM+H5TNb0zDQXNDl/Mh9lU42Tc0SiBQGHX+Cw==" length="4286953" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.23.0</title>
@@ -192,7 +201,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.23.0</sparkle:releaseNotesLink>
             <pubDate>Wed, 27 May 2026 15:41:02 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.23.0/Notchly.dmg" sparkle:edSignature="RrCafnxDaI7m4/dqGsu+TxV+Z/atGSYKQCrMfWrLZkNhynXjEhA5vCI0dClOBMThxlpQkII2B9dqG3jsxCXyBA==" length="4279961" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.23.0/Notchly.dmg" sparkle:edSignature="RrCafnxDaI7m4/dqGsu+TxV+Z/atGSYKQCrMfWrLZkNhynXjEhA5vCI0dClOBMThxlpQkII2B9dqG3jsxCXyBA==" length="4279961" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.22.5</title>
@@ -201,7 +210,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.22.5</sparkle:releaseNotesLink>
             <pubDate>Sun, 03 May 2026 00:37:56 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.22.5/Notchly.dmg" sparkle:edSignature="uk1HnG7cUpx68XOlCNGAV3xSczwtHIAT5VMWRNVcd4uN6aiz3hWR6EKB7g0bk/S877SUdHXbcjtU9eM0MoEACA==" length="4199079" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.22.5/Notchly.dmg" sparkle:edSignature="uk1HnG7cUpx68XOlCNGAV3xSczwtHIAT5VMWRNVcd4uN6aiz3hWR6EKB7g0bk/S877SUdHXbcjtU9eM0MoEACA==" length="4199079" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.22.4</title>
@@ -210,7 +219,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.22.4</sparkle:releaseNotesLink>
             <pubDate>Fri, 01 May 2026 19:23:29 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.22.4/Notchly.dmg" sparkle:edSignature="yDJCSwTXxktrt3JH6BWaGZAZ3AObjWr3PUahFShmHX5j7h6V73wKFic643p2TQ1UT4zP3dOApPRDabH+WC9oDg==" length="4191014" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.22.4/Notchly.dmg" sparkle:edSignature="yDJCSwTXxktrt3JH6BWaGZAZ3AObjWr3PUahFShmHX5j7h6V73wKFic643p2TQ1UT4zP3dOApPRDabH+WC9oDg==" length="4191014" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.22.3</title>
@@ -219,7 +228,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.22.3</sparkle:releaseNotesLink>
             <pubDate>Fri, 01 May 2026 19:03:13 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.22.3/Notchly.dmg" sparkle:edSignature="IwaEJ3Vy9H7kyZ5zH/8JKf+G4OUDDjswNTeXKjl1EDvx62Rizqy9vpYSNOwuScaxdmmcyLPiGkWFly6erFn7DQ==" length="4191693" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.22.3/Notchly.dmg" sparkle:edSignature="IwaEJ3Vy9H7kyZ5zH/8JKf+G4OUDDjswNTeXKjl1EDvx62Rizqy9vpYSNOwuScaxdmmcyLPiGkWFly6erFn7DQ==" length="4191693" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.22.2</title>
@@ -228,7 +237,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.22.2</sparkle:releaseNotesLink>
             <pubDate>Fri, 01 May 2026 18:20:14 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.22.2/Notchly.dmg" sparkle:edSignature="YMnAUlVBuoLklcphpWjnYHfxWaJ0jAlVm8A54FsLmeF0tDBnmYVRbek4eFsIzN+l04olPEOiLI14jNxi3BbyAA==" length="4195742" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.22.2/Notchly.dmg" sparkle:edSignature="YMnAUlVBuoLklcphpWjnYHfxWaJ0jAlVm8A54FsLmeF0tDBnmYVRbek4eFsIzN+l04olPEOiLI14jNxi3BbyAA==" length="4195742" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.22.1</title>
@@ -237,7 +246,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.22.1</sparkle:releaseNotesLink>
             <pubDate>Fri, 01 May 2026 18:12:56 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.22.1/Notchly.dmg" sparkle:edSignature="nB3yptl4hxuChfCePsUP0laDUWUqHWgfI2ptk5YtrxSjZUlRU7diI4vcxMqmNhqqZm6f8PBM+O6e9StoKv4OAQ==" length="4195436" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.22.1/Notchly.dmg" sparkle:edSignature="nB3yptl4hxuChfCePsUP0laDUWUqHWgfI2ptk5YtrxSjZUlRU7diI4vcxMqmNhqqZm6f8PBM+O6e9StoKv4OAQ==" length="4195436" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.22.0</title>
@@ -246,7 +255,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.22.0</sparkle:releaseNotesLink>
             <pubDate>Fri, 01 May 2026 18:06:48 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.22.0/Notchly.dmg" sparkle:edSignature="q/KvgYPsFfT3N/uSPMfj23h/WyNne3LyvH0oKq/394D9Rtkog+yaWBWDttGwNKx611JIBIQe/9JKoDgR3IlrAA==" length="4174976" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.22.0/Notchly.dmg" sparkle:edSignature="q/KvgYPsFfT3N/uSPMfj23h/WyNne3LyvH0oKq/394D9Rtkog+yaWBWDttGwNKx611JIBIQe/9JKoDgR3IlrAA==" length="4174976" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.21.0</title>
@@ -255,7 +264,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.21.0</sparkle:releaseNotesLink>
             <pubDate>Fri, 01 May 2026 07:29:40 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.21.0/Notchly.dmg" sparkle:edSignature="s7Ua1JgROcaxQKcCNPBWh1Vvg8gMMNPK3yhbuMnliW4ftfgU3eNCdQsczAjZJ4fms1xwCB1SGEpCjkRfXuWkBw==" length="4074066" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.21.0/Notchly.dmg" sparkle:edSignature="s7Ua1JgROcaxQKcCNPBWh1Vvg8gMMNPK3yhbuMnliW4ftfgU3eNCdQsczAjZJ4fms1xwCB1SGEpCjkRfXuWkBw==" length="4074066" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.20.0</title>
@@ -264,7 +273,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.20.0</sparkle:releaseNotesLink>
             <pubDate>Thu, 23 Apr 2026 23:18:53 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.20.0/Notchly.dmg" sparkle:edSignature="wVQt99jNrDLnpJ5sQP1bqhwmwimu4D8WLCQ2ZdSGivb8/WOHHL1w8VOznjjVFtmGEKy1Qx3Kx7V2MmBM+EP7AA==" length="4007677" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.20.0/Notchly.dmg" sparkle:edSignature="wVQt99jNrDLnpJ5sQP1bqhwmwimu4D8WLCQ2ZdSGivb8/WOHHL1w8VOznjjVFtmGEKy1Qx3Kx7V2MmBM+EP7AA==" length="4007677" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.19.0</title>
@@ -273,7 +282,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.19.0</sparkle:releaseNotesLink>
             <pubDate>Thu, 16 Apr 2026 16:26:07 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.19.0/Notchly.dmg" sparkle:edSignature="ugNGnFemRviFLMY7dFhBnYML68/pD6HKiDDC/l+leoh7+icVpR7/0h5/V93FeJIiOuehcVGxAHtAPaN3S7XgAA==" length="3997126" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.19.0/Notchly.dmg" sparkle:edSignature="ugNGnFemRviFLMY7dFhBnYML68/pD6HKiDDC/l+leoh7+icVpR7/0h5/V93FeJIiOuehcVGxAHtAPaN3S7XgAA==" length="3997126" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.18.0</title>
@@ -282,7 +291,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.18.0</sparkle:releaseNotesLink>
             <pubDate>Tue, 14 Apr 2026 01:13:36 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.18.0/Notchly.dmg" sparkle:edSignature="erEwPow2d35iqTF1hiqAw2rjl4dFa3xzuIgDTIOrc4gctW6bOQmXi8SjxsYXXEe/iWzUPstzojhfW1qiGDGUDQ==" length="3999831" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.18.0/Notchly.dmg" sparkle:edSignature="erEwPow2d35iqTF1hiqAw2rjl4dFa3xzuIgDTIOrc4gctW6bOQmXi8SjxsYXXEe/iWzUPstzojhfW1qiGDGUDQ==" length="3999831" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.17.0</title>
@@ -291,7 +300,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.17.0</sparkle:releaseNotesLink>
             <pubDate>Sat, 11 Apr 2026 00:10:05 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.17.0/Notchly.dmg" sparkle:edSignature="eZd4mGhsRltlTqIUfVxSE8D1hTAptRYUxjrkxnoPm6kJX9QSFD/DllGpOdMyAlZVow6Zn769dKYvEQ6Se63kCg==" length="3977580" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.17.0/Notchly.dmg" sparkle:edSignature="eZd4mGhsRltlTqIUfVxSE8D1hTAptRYUxjrkxnoPm6kJX9QSFD/DllGpOdMyAlZVow6Zn769dKYvEQ6Se63kCg==" length="3977580" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.16.0</title>
@@ -300,7 +309,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.16.0</sparkle:releaseNotesLink>
             <pubDate>Tue, 07 Apr 2026 03:38:16 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.16.0/Notchly.dmg" sparkle:edSignature="yMGK6K/GHto1wlZ4VKSkYbX/C5BmvE9EAfgxd2fm7c7XTl3ekTVgergWxgRIgb8O0WoHAnEa1JOXH/SsMLWzAQ==" length="3962526" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.16.0/Notchly.dmg" sparkle:edSignature="yMGK6K/GHto1wlZ4VKSkYbX/C5BmvE9EAfgxd2fm7c7XTl3ekTVgergWxgRIgb8O0WoHAnEa1JOXH/SsMLWzAQ==" length="3962526" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.15.0</title>
@@ -309,7 +318,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.15.0</sparkle:releaseNotesLink>
             <pubDate>Mon, 06 Apr 2026 19:03:48 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.15.0/Notchly.dmg" sparkle:edSignature="yrGsiF2az3MWDw5yqeyJPHjoo1fgcvyrXslJrKgOfEmuRivBG8lTohI6V7l0S/KP2nmxd8HgPzTvz80bJQaQAQ==" length="3960290" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.15.0/Notchly.dmg" sparkle:edSignature="yrGsiF2az3MWDw5yqeyJPHjoo1fgcvyrXslJrKgOfEmuRivBG8lTohI6V7l0S/KP2nmxd8HgPzTvz80bJQaQAQ==" length="3960290" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.13.0</title>
@@ -318,7 +327,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.13.0</sparkle:releaseNotesLink>
             <pubDate>Mon, 06 Apr 2026 05:14:58 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.13.0/Notchly.dmg" sparkle:edSignature="bK1LEvbzHP0xSQq4HFpgShHBw53e8YjRCjsn5xfT4Qz3vQg1VKB2oxNd08OujxJERG8HNsCQYwwbDunGMHPqCA==" length="3944810" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.13.0/Notchly.dmg" sparkle:edSignature="bK1LEvbzHP0xSQq4HFpgShHBw53e8YjRCjsn5xfT4Qz3vQg1VKB2oxNd08OujxJERG8HNsCQYwwbDunGMHPqCA==" length="3944810" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.12.0</title>
@@ -327,7 +336,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.12.0</sparkle:releaseNotesLink>
             <pubDate>Mon, 06 Apr 2026 04:56:21 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.12.0/Notchly.dmg" sparkle:edSignature="y5+aaWmNn1mXf2WqGfFUI8lO8qFVPKnrDwe1mnOSu3/cTZuFMkwc9Dk+HVlu/QkV/UJu6NYZbyJmSxZNG+JaAw==" length="3934013" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.12.0/Notchly.dmg" sparkle:edSignature="y5+aaWmNn1mXf2WqGfFUI8lO8qFVPKnrDwe1mnOSu3/cTZuFMkwc9Dk+HVlu/QkV/UJu6NYZbyJmSxZNG+JaAw==" length="3934013" type="application/octet-stream" />
         </item>
         <item>
             <title>Version 0.11.0</title>
@@ -336,7 +345,7 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:releaseNotesLink>https://github.com/javierpr0/Notchly/releases/tag/v0.11.0</sparkle:releaseNotesLink>
             <pubDate>Mon, 06 Apr 2026 03:26:50 +0000</pubDate>
-            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.11.0/Notchly.dmg" sparkle:edSignature="Wmgg+1/23ismhZDr6muTJtnWtrAblyQLxvPWkfx3Jbkl4x9EvPzKR60i/kaNAZe7D8bWnbk9D0DzNReKDMpBBQ==" length="3698256" type="application/octet-stream"/>
+            <enclosure url="https://github.com/javierpr0/Notchly/releases/download/v0.11.0/Notchly.dmg" sparkle:edSignature="Wmgg+1/23ismhZDr6muTJtnWtrAblyQLxvPWkfx3Jbkl4x9EvPzKR60i/kaNAZe7D8bWnbk9D0DzNReKDMpBBQ==" length="3698256" type="application/octet-stream" />
         </item>
     </channel>
 </rss>

@@ -113,6 +113,20 @@ class HistoryViewerPanel: NSPanel {
         }
     }
 
+    /// An accessory app has no File menu, so nothing else maps Esc or Cmd+W to
+    /// closing. Esc only closes while the text itself has focus, so it still
+    /// dismisses the find bar first when that is what the user is in.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let isEscape = event.keyCode == 53 && modifiers.isEmpty && firstResponder === textView
+        let isCommandW = event.keyCode == 13 && modifiers == .command
+        if isEscape || isCommandW {
+            close()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func close() {
         loadID = UUID()
         super.close()

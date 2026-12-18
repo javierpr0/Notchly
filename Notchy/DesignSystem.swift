@@ -152,6 +152,172 @@ private struct ChromeButtonModifier: ViewModifier {
     }
 }
 
+// MARK: - Menu components
+
+/// Row style for popover menus: hover tint and a stronger press tint, so every
+/// clickable row in a menu answers the pointer the same way.
+struct DSMenuRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        MenuRowBody(configuration: configuration)
+    }
+
+    private struct MenuRowBody: View {
+        let configuration: ButtonStyle.Configuration
+        @State private var isHovering = false
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .background(
+                    RoundedRectangle(cornerRadius: DS.Radius.sm, style: .continuous)
+                        .fill(configuration.isPressed ? DS.Color.pressTint
+                              : (isHovering && isEnabled ? DS.Color.hoverTint : .clear))
+                )
+                .padding(.horizontal, DS.Spacing.xs)
+                .opacity(isEnabled ? 1 : 0.45)
+                .onHover { hovering in
+                    withAnimation(DS.Motion.swift) { isHovering = hovering }
+                }
+        }
+    }
+}
+
+/// Icon button for dark overlays (the notch pill): a round hover/press halo and
+/// a hit area larger than the glyph, with the layout footprint unchanged
+/// (3 pt of padding is cancelled by a negative outer margin on each side).
+struct DSOverlayIconStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        OverlayIconBody(configuration: configuration)
+    }
+
+    private struct OverlayIconBody: View {
+        let configuration: ButtonStyle.Configuration
+        @State private var isHovering = false
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .padding(3)
+                .background(
+                    Circle().fill(Color.white.opacity(
+                        configuration.isPressed ? 0.22 : (isHovering && isEnabled ? 0.12 : 0)))
+                )
+                .contentShape(Circle())
+                .padding(-3)
+                .opacity(isEnabled ? 1 : 0.4)
+                .onHover { hovering in
+                    withAnimation(DS.Motion.swift) { isHovering = hovering }
+                }
+        }
+    }
+}
+
+/// Card-like row for sheets and lists: a faint resting fill that deepens on
+/// hover and press. Uses the primary colour so it reads in light and dark.
+struct DSCardRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        CardRowBody(configuration: configuration)
+    }
+
+    private struct CardRowBody: View {
+        let configuration: ButtonStyle.Configuration
+        @State private var isHovering = false
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.primary.opacity(
+                            configuration.isPressed ? 0.14 : (isHovering && isEnabled ? 0.09 : 0.045)))
+                )
+                .onHover { hovering in
+                    withAnimation(DS.Motion.swift) { isHovering = hovering }
+                }
+        }
+    }
+}
+
+/// Small icon button for the per-pane control strip: a tinted square on hover
+/// and press, and a hit area covering the whole 20x18 cell instead of the glyph.
+struct DSPaneControlStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PaneControlBody(configuration: configuration)
+    }
+
+    private struct PaneControlBody: View {
+        let configuration: ButtonStyle.Configuration
+        @State private var isHovering = false
+
+        var body: some View {
+            configuration.label
+                .contentShape(Rectangle())
+                .background(
+                    RoundedRectangle(cornerRadius: DS.Radius.xs, style: .continuous)
+                        .fill(configuration.isPressed ? DS.Color.pressTint
+                              : (isHovering ? DS.Color.hoverTint : .clear))
+                )
+                .onHover { hovering in
+                    withAnimation(DS.Motion.swift) { isHovering = hovering }
+                }
+        }
+    }
+}
+
+/// Section label used to group related rows in a menu.
+struct DSSectionHeader: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .font(DS.Font.captionBold)
+            .foregroundStyle(DS.Color.textSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, DS.Spacing.md)
+            .padding(.top, DS.Spacing.sm)
+            .padding(.bottom, DS.Spacing.xs)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Settings toggle: label on the left, switch pinned to the right edge, with an
+/// optional explanatory hint underneath. One shape for every toggle in the
+/// panel so a checkbox here and a switch there no longer coexist.
+struct DSToggleRow<Label: View>: View {
+    @Binding var isOn: Bool
+    let hint: String?
+    @ViewBuilder let label: () -> Label
+
+    init(isOn: Binding<Bool>, hint: String? = nil, @ViewBuilder label: @escaping () -> Label) {
+        self._isOn = isOn
+        self.hint = hint
+        self.label = label
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.xxs) {
+            Toggle(isOn: $isOn) {
+                label()
+                    .font(DS.Font.bodyMedium)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            if let hint {
+                Text(hint)
+                    .font(DS.Font.caption)
+                    .foregroundStyle(DS.Color.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, DS.Spacing.md)
+        .padding(.vertical, DS.Spacing.xs)
+    }
+}
+
 // MARK: - Color helper
 
 extension SwiftUI.Color {

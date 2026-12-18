@@ -669,7 +669,7 @@ struct NotchPillContent: View {
             .help(L10n.shared.newTerminal)
             .accessibilityLabel(L10n.shared.newTerminal)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSOverlayIconStyle())
         .font(.system(size: 13, weight: .semibold))
         .foregroundStyle(.white.opacity(0.9))
     }

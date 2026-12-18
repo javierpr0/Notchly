@@ -75,6 +75,21 @@ struct CommandPaletteView: View {
     // MARK: - Command List
 
     private var commandList: some View {
+        Group {
+            let empty = PaletteEmptyState.of(totalCommands: commands.count, visibleCommands: filtered.count)
+            if empty != .none {
+                Text(empty == .noSavedCommands ? L10n.shared.noSavedCommands : L10n.shared.noMatchingCommands)
+                    .font(DS.Font.body)
+                    .foregroundStyle(DS.Color.textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, DS.Spacing.lg)
+            } else {
+                commandListScroll
+            }
+        }
+    }
+
+    private var commandListScroll: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {

@@ -348,6 +348,8 @@ final class L10n {
 
     var runCommand: String { isSpanish ? "Ejecutar comando..." : "Run command..." }
     var deleteCommand: String { isSpanish ? "Eliminar comando" : "Delete Command" }
+    var noMatchingCommands: String { isSpanish ? "Sin comandos que coincidan" : "No matching commands" }
+    var noSavedCommands: String { isSpanish ? "Aún no hay comandos guardados aquí" : "No saved commands here yet" }
 
     // MARK: - History
 

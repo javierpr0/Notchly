@@ -214,7 +214,7 @@ struct PaneControlsView: View {
                         .foregroundStyle(DS.Color.textSecondary)
                         .frame(width: 20, height: 18)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DSPaneControlStyle())
                 .help(L10n.shared.previousOutput)
                 .accessibilityLabel(L10n.shared.previousOutput)
                 .popover(isPresented: $showPreviousOutput) {
@@ -237,7 +237,7 @@ struct PaneControlsView: View {
                     } else {
                         Image(systemName: "photo").font(.system(size: 11)).frame(width: 20, height: 18)
                     }
-                }.buttonStyle(.plain)
+                }.buttonStyle(DSPaneControlStyle())
                     .help(L10n.shared.imageAttachment)
                     .accessibilityLabel(L10n.shared.imageAttachment)
                     .popover(isPresented: $showImageAttachment) {
@@ -260,7 +260,7 @@ struct PaneControlsView: View {
                 Button { showPromptNavigation = true } label: {
                     Image(systemName: "list.bullet.indent").font(.system(size: 11))
                         .foregroundStyle(DS.Color.textSecondary).frame(width: 20, height: 18)
-                }.buttonStyle(.plain)
+                }.buttonStyle(DSPaneControlStyle())
                     .help(L10n.shared.promptNavigation)
                     .accessibilityLabel(L10n.shared.promptNavigation)
                     .popover(isPresented: $showPromptNavigation) { PromptNavigationView(paneId: paneId) }
@@ -271,7 +271,7 @@ struct PaneControlsView: View {
                     showDictation = dictationInstance != nil
                 } label: {
                     Image(systemName: "mic").font(.system(size: 11)).foregroundStyle(DS.Color.textSecondary).frame(width: 20, height: 18)
-                }.buttonStyle(.plain)
+                }.buttonStyle(DSPaneControlStyle())
                     .help(L10n.shared.dictation)
                     .accessibilityLabel(L10n.shared.dictation)
                     .popover(isPresented: $showDictation) {
@@ -280,13 +280,13 @@ struct PaneControlsView: View {
                         }
                     }
             }
-            controlButton(icon: .splitLeft, help: L10n.shared.splitRight + " (←)") {
+            controlButton(icon: .splitLeft, help: L10n.shared.splitLeft) {
                 sessionStore.splitFocusedPane(direction: .horizontal, placeNewBefore: true)
             }
             controlButton(icon: .splitRight, help: L10n.shared.splitRight) {
                 sessionStore.splitFocusedPane(direction: .horizontal)
             }
-            controlButton(icon: .splitUp, help: L10n.shared.splitDown + " (↑)") {
+            controlButton(icon: .splitUp, help: L10n.shared.splitUp) {
                 sessionStore.splitFocusedPane(direction: .vertical, placeNewBefore: true)
             }
             controlButton(icon: .splitDown, help: L10n.shared.splitDown) {
@@ -336,7 +336,7 @@ struct PaneControlsView: View {
                 .frame(width: 20, height: 18)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSPaneControlStyle())
         .help(help)
         .accessibilityLabel(help)
     }

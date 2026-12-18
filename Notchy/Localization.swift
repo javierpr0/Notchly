@@ -324,6 +324,8 @@ final class L10n {
 
     var splitRight: String { isSpanish ? "Dividir derecha (⌘D)" : "Split Right (⌘D)" }
     var splitDown: String { isSpanish ? "Dividir abajo (⇧⌘D)" : "Split Down (⇧⌘D)" }
+    var splitLeft: String { isSpanish ? "Dividir izquierda" : "Split Left" }
+    var splitUp: String { isSpanish ? "Dividir arriba" : "Split Up" }
     var closePane: String { isSpanish ? "Cerrar panel (⇧⌘W)" : "Close Pane (⇧⌘W)" }
 
     // MARK: - Terminal Context Menu

@@ -63,16 +63,15 @@ struct AgentAttentionView: View {
                                     }
                                     .padding(9)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.045)))
                                     .contentShape(Rectangle())
-                                }.buttonStyle(.plain)
+                                }.buttonStyle(DSCardRowStyle())
                                 if let ref = entry.conversation, [.claude, .codex, .openCode].contains(ref.id.provider) {
                                     Button {
                                         progressPane = progressPane == entry.id ? nil : entry.id
                                     } label: {
                                         Image(systemName: "checklist").font(.system(size: 14)).padding(6)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(DSPaneControlStyle())
                                     .help(L10n.shared.agentTaskProgress)
                                     .accessibilityLabel(L10n.shared.agentTaskProgress)
                                 }

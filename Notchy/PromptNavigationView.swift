@@ -32,8 +32,8 @@ struct PromptNavigationView: View {
                                     if !turn.snippet.isEmpty { Text(turn.snippet).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                                 }
                                 .padding(7).frame(maxWidth: .infinity, alignment: .leading)
-                                .background(RoundedRectangle(cornerRadius: 6).fill(.primary.opacity(0.045)))
-                            }.buttonStyle(.plain)
+                                .contentShape(Rectangle())
+                            }.buttonStyle(DSCardRowStyle())
                         }
                     }
                 }

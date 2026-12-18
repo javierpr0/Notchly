@@ -21,6 +21,7 @@
 		BE00001A000000000000001A /* AgentLaunchPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE00000B000000000000000B /* AgentLaunchPolicy.swift */; };
 		BE00001B000000000000001B /* GPURenderPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE00000C000000000000000C /* GPURenderPolicy.swift */; };
 		BE9900020000000000000002 /* PopoverMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE9900010000000000000001 /* PopoverMetrics.swift */; };
+		BE9900040000000000000004 /* MenuSeparators.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE9900030000000000000003 /* MenuSeparators.swift */; };
 		BE00001C000000000000001C /* ProcessRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE00000D000000000000000D /* ProcessRunner.swift */; };
 		BE00001D000000000000001D /* CheckpointManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE00000E000000000000000E /* CheckpointManager.swift */; };
 		BE00001E000000000000001E /* WorktreeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE00000F000000000000000F /* WorktreeManager.swift */; };
@@ -61,6 +62,7 @@
 		BE0000080000000000000008 /* StaleFilePruner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StaleFilePruner.swift; path = Notchy/StaleFilePruner.swift; sourceTree = SOURCE_ROOT; };
 		BE0000090000000000000009 /* WarmPoolPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WarmPoolPolicy.swift; path = Notchy/WarmPoolPolicy.swift; sourceTree = SOURCE_ROOT; };
 		BE00000B000000000000000B /* AgentLaunchPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AgentLaunchPolicy.swift; path = Notchy/AgentLaunchPolicy.swift; sourceTree = SOURCE_ROOT; };
+		BE9900030000000000000003 /* MenuSeparators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MenuSeparators.swift; path = Notchy/MenuSeparators.swift; sourceTree = SOURCE_ROOT; };
 		BE9900010000000000000001 /* PopoverMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PopoverMetrics.swift; path = Notchy/PopoverMetrics.swift; sourceTree = SOURCE_ROOT; };
 		BE00000C000000000000000C /* GPURenderPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GPURenderPolicy.swift; path = Notchy/GPURenderPolicy.swift; sourceTree = SOURCE_ROOT; };
 		BE00000A000000000000000A /* NotchlyTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NotchlyTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -165,6 +167,7 @@
 				BE00000B000000000000000B /* AgentLaunchPolicy.swift */,
 				BE00000C000000000000000C /* GPURenderPolicy.swift */,
 				BE9900010000000000000001 /* PopoverMetrics.swift */,
+				BE9900030000000000000003 /* MenuSeparators.swift */,
 				BE00000F000000000000000F /* WorktreeManager.swift */,
 				BE00000E000000000000000E /* CheckpointManager.swift */,
 				BE00000D000000000000000D /* ProcessRunner.swift */,
@@ -317,6 +320,7 @@
 				BE00001A000000000000001A /* AgentLaunchPolicy.swift in Sources */,
 				BE00001B000000000000001B /* GPURenderPolicy.swift in Sources */,
 				BE9900020000000000000002 /* PopoverMetrics.swift in Sources */,
+				BE9900040000000000000004 /* MenuSeparators.swift in Sources */,
 				BE00001E000000000000001E /* WorktreeManager.swift in Sources */,
 				BE00001D000000000000001D /* CheckpointManager.swift in Sources */,
 				BE00001C000000000000001C /* ProcessRunner.swift in Sources */,

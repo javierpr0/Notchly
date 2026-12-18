@@ -363,6 +363,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 )
                 item.target = self
                 item.representedObject = session.id
+                item.state = session.id == sessionStore.activeSessionId ? .on : .off
                 menu.addItem(item)
             }
             menu.addItem(.separator())
@@ -455,6 +456,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             keyEquivalent: "q"
         )
         menu.addItem(quitItem)
+
+        let keep = MenuSeparators.keepMask(isSeparator: menu.items.map(\.isSeparatorItem))
+        for (item, keepIt) in zip(menu.items, keep).reversed() where !keepIt {
+            menu.removeItem(item)
+        }
 
         let projects = eligibleSessions.compactMap { session in
             session.checkpointDirectory.map { CheckpointProject(id: session.id, name: session.projectName, directory: $0) }

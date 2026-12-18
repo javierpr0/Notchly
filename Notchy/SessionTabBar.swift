@@ -421,7 +421,9 @@ struct SessionTab: View {
                 }
             }
 
-            Divider()
+            if canMoveLeft || canMoveRight {
+                Divider()
+            }
 
             Button(L10n.shared.sessionHistory) {
                 showHistory()

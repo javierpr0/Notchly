@@ -81,16 +81,21 @@ enum DS {
     // MARK: - Motion
 
     enum Motion {
+        /// System "Reduce motion": springs and bounces become a short fade so
+        /// state changes stay legible without moving things around.
+        private static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        private static let fade = Animation.easeOut(duration: 0.12)
+
         /// Quick, snappy spring for state changes (tabs, splits, focus).
-        static let snap = Animation.spring(response: 0.28, dampingFraction: 0.86)
+        static var snap: Animation { reduced ? fade : .spring(response: 0.28, dampingFraction: 0.86) }
         /// Linear-feeling fast ease for hover.
-        static let swift = Animation.easeOut(duration: 0.16)
+        static var swift: Animation { reduced ? fade : .easeOut(duration: 0.16) }
         /// Smooth color/opacity transitions.
-        static let smooth = Animation.easeInOut(duration: 0.24)
+        static var smooth: Animation { reduced ? fade : .easeInOut(duration: 0.24) }
         /// Slower transitions (panel show/hide).
-        static let slow = Animation.easeInOut(duration: 0.32)
+        static var slow: Animation { reduced ? fade : .easeInOut(duration: 0.32) }
         /// Expressive bounce (notch pill expand only).
-        static let bounce = Animation.spring(response: 0.42, dampingFraction: 0.65)
+        static var bounce: Animation { reduced ? fade : .spring(response: 0.42, dampingFraction: 0.65) }
     }
 
     // MARK: - Shadow

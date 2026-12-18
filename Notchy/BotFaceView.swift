@@ -127,7 +127,7 @@ struct BotFaceView: View {
             eyeOffset = 0
         }
 
-        if state == .working {
+        if state == .working && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             startLookAround()
         }
     }
@@ -156,7 +156,8 @@ struct BotFaceView: View {
                 // whole life of the app. When nothing can see it (display
                 // asleep, app fully occluded) idle at a much lower rate instead
                 // of waking every few seconds to drive an animation.
-                guard NSApp.occlusionState.contains(.visible) else {
+                guard NSApp.occlusionState.contains(.visible),
+                      !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
                     try? await Task.sleep(for: .seconds(30))
                     continue
                 }

@@ -271,9 +271,7 @@ class NotchWindow: NSPanel {
     /// Spring / bounce easing — overshoots slightly then settles. Tuned for
     /// a snappier feel than the original (higher frequency, more damping).
     private static func bounceEase(_ t: Double) -> Double {
-        let omega = 14.0  // frequency
-        let zeta = 0.55   // damping
-        return 1.0 - exp(-zeta * omega * t) * cos(sqrt(1.0 - zeta * zeta) * omega * t)
+        NotchEasing.ease(t, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
     // MARK: - Notch size detection

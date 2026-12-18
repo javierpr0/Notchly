@@ -81,6 +81,7 @@ struct PanelContentView: View {
     @State private var claudeSkipPermissions = false
     @State private var selectedThemeId = TerminalManager.shared.currentThemeId
     @State private var showSettings = false
+@State private var settingsContentHeight: CGFloat = 600
     @State private var showPrivacySettings = false
     @State private var currentFontSize = TerminalManager.shared.fontSize
     @State private var currentFontName: String? = TerminalManager.shared.fontName
@@ -161,7 +162,7 @@ struct PanelContentView: View {
                 .help(L10n.shared.settings)
                 .accessibilityLabel(L10n.shared.settings)
                 .popover(isPresented: $showSettings, arrowEdge: .bottom) {
-                    settingsMenuContent
+                    settingsPopover
                 }
             }
 
@@ -712,10 +713,12 @@ struct PanelContentView: View {
                 Text(L10n.shared.agentInvalidPreferences)
                     .font(.system(size: 10))
                     .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
             } else if provider.supportsModelSelection {
                 Text(L10n.shared.agentModelNewOnly)
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, 12)
@@ -776,20 +779,18 @@ struct PanelContentView: View {
                         launchSelectedAgent(mode: "resume")
                     }
                     Divider().padding(.vertical, 4)
-                    Toggle(isOn: $claudeUseChrome) {
-                        Label(L10n.shared.useChrome, systemImage: "globe")
-                            .font(.system(size: 12))
+                    DSToggleRow(isOn: $claudeUseChrome) {
+                        HStack(spacing: DS.Spacing.sm) {
+                            Image(systemName: "globe").frame(width: 16)
+                            Text(L10n.shared.useChrome)
+                        }
                     }
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .padding(.horizontal, 12)
-                    Toggle(isOn: $claudeSkipPermissions) {
-                        Label(L10n.shared.skipPermissions, systemImage: "exclamationmark.shield.fill")
-                            .font(.system(size: 12))
+                    DSToggleRow(isOn: $claudeSkipPermissions) {
+                        HStack(spacing: DS.Spacing.sm) {
+                            Image(systemName: "exclamationmark.shield.fill").frame(width: 16)
+                            Text(L10n.shared.skipPermissions)
+                        }
                     }
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .padding(.horizontal, 12)
                 }
             }
             .disabled(availableProviders.map { !$0.contains(selectedProvider) } ?? false)
@@ -809,7 +810,7 @@ struct PanelContentView: View {
                 showResources = true
             }.disabled(sessionStore.activeSession == nil)
             agentMenuItem(title: L10n.shared.quotaCenter, subtitle: L10n.shared.quotaCenterHint,
-                          icon: "gauge.with.dots", color: .secondary) {
+                          icon: "gauge.with.dots.needle.67percent", color: .secondary) {
                 showAgentMenu = false
                 sessionStore.openQuotaCenter()
             }
@@ -852,6 +853,23 @@ struct PanelContentView: View {
         }
     }
 
+    /// The settings list is long; scroll it inside a height capped to the
+    /// screen so the bottom rows never fall off a short display.
+    private var settingsPopover: some View {
+        let cap = PopoverMetrics.settingsMaxHeight(
+            visibleScreenHeight: NSScreen.main?.visibleFrame.height ?? 800)
+        return ScrollView(.vertical, showsIndicators: true) {
+            settingsMenuContent
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: SettingsContentHeightKey.self, value: proxy.size.height)
+                    }
+                )
+        }
+        .frame(width: 240, height: min(settingsContentHeight, cap))
+        .onPreferenceChange(SettingsContentHeightKey.self) { settingsContentHeight = $0 }
+    }
+
     @ViewBuilder
     private var settingsMenuContent: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -867,20 +885,13 @@ struct PanelContentView: View {
             .padding(.vertical, 4)
             Divider()
 
-            Button(L10n.shared.privacyTitle) {
+            settingsActionRow(icon: "hand.raised", title: L10n.shared.privacyTitle) {
                 showPrivacySettings = true
                 showSettings = false
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
             Divider().padding(.vertical, 6)
 
-            Text(L10n.shared.theme)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 4)
+            DSSectionHeader(L10n.shared.theme)
 
             ForEach(TerminalTheme.allThemes) { theme in
                 Button {
@@ -901,28 +912,24 @@ struct PanelContentView: View {
                         .frame(width: 16, height: 16)
                         Text(theme.name)
                             .font(DS.Font.title)
-                            .foregroundStyle(DS.Color.textPrimary)
+                            .foregroundStyle(.primary)
                         Spacer()
                         if theme.id == selectedThemeId {
                             NotchyIcon(kind: .done, size: 11)
                                 .foregroundStyle(DS.Color.accent)
                         }
                     }
+                    .padding(.horizontal, DS.Spacing.sm)
+                    .padding(.vertical, 4)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal, DS.Spacing.md)
-                .padding(.vertical, 3)
+                .buttonStyle(DSMenuRowStyle())
             }
 
             Divider().padding(.vertical, 6)
 
             // Font family picker
-            Text(L10n.shared.font)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 4)
+            DSSectionHeader(L10n.shared.font)
 
             Menu {
                 Button {
@@ -946,7 +953,7 @@ struct PanelContentView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(currentFontName ?? L10n.shared.fontAuto)
                             .font(DS.Font.title)
-                            .foregroundStyle(DS.Color.textPrimary)
+                            .foregroundStyle(.primary)
                             .lineLimit(1)
                         if currentFontName == nil {
                             // Show what "Auto" actually resolved to so the
@@ -975,11 +982,7 @@ struct PanelContentView: View {
 
             Divider().padding(.vertical, 6)
 
-            Text(L10n.shared.fontSize)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 4)
+            DSSectionHeader(L10n.shared.fontSize)
 
             HStack(spacing: 6) {
                 Button(action: {
@@ -1035,11 +1038,7 @@ struct PanelContentView: View {
 
             Divider().padding(.vertical, 6)
 
-            Text(L10n.shared.transparencyLabel)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 4)
+            DSSectionHeader(L10n.shared.transparencyLabel)
 
             HStack(spacing: 8) {
                 Slider(
@@ -1056,12 +1055,7 @@ struct PanelContentView: View {
             }
             .padding(.horizontal, 12)
 
-            Text(L10n.shared.blurLabel)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.top, 6)
-                .padding(.bottom, 4)
+            DSSectionHeader(L10n.shared.blurLabel)
 
             HStack(spacing: 8) {
                 Slider(value: $sessionStore.panelBlur, in: 0...1)
@@ -1076,31 +1070,16 @@ struct PanelContentView: View {
 
             Divider().padding(.vertical, 6)
 
-            Toggle(isOn: $useGPURenderer) {
+            DSToggleRow(isOn: $useGPURenderer, hint: L10n.shared.gpuRenderingHint) {
                 Text(L10n.shared.gpuRenderingLabel)
-                    .font(.system(size: 11, weight: .medium))
             }
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .padding(.horizontal, 12)
             .onChange(of: useGPURenderer) { _, newValue in
                 TerminalManager.shared.setUseGPURenderer(newValue)
             }
 
-            Text(L10n.shared.gpuRenderingHint)
-                .font(.system(size: 10))
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .padding(.top, 2)
-
             Divider().padding(.vertical, 6)
 
-            Text(L10n.shared.languageLabel)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 4)
+            DSSectionHeader(L10n.shared.languageLabel)
 
             ForEach(AppLanguage.allCases, id: \.rawValue) { lang in
                 Button {
@@ -1108,29 +1087,26 @@ struct PanelContentView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Text(lang.displayName)
-                            .font(.system(size: 12))
+                            .font(DS.Font.title)
+                            .foregroundStyle(.primary)
                         Spacer()
                         if lang == L10n.shared.language {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(.accentColor)
+                            NotchyIcon(kind: .done, size: 11)
+                                .foregroundStyle(DS.Color.accent)
                         }
                     }
+                    .padding(.horizontal, DS.Spacing.sm)
+                    .padding(.vertical, 4)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 2)
+                .buttonStyle(DSMenuRowStyle())
             }
 
             Divider().padding(.vertical, 6)
 
-            Toggle(isOn: $globalHotkeyEnabled) {
+            DSToggleRow(isOn: $globalHotkeyEnabled) {
                 Text(L10n.shared.hotkeySettingLabel)
-                    .font(.system(size: 12))
             }
-            .toggleStyle(.checkbox)
-            .padding(.horizontal, 12)
 
             // What the shortcut actually does, always visible: the permission
             // hint below only appears when access is missing, so on a machine
@@ -1155,15 +1131,14 @@ struct PanelContentView: View {
                         NSWorkspace.shared.open(url)
                     }
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "lock.open")
-                            .font(.system(size: 10))
-                        Text(L10n.shared.hotkeyPermissionHint)
-                        Spacer()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(L10n.shared.hotkeyPermissionHint, systemImage: "lock.open")
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(L10n.shared.openInputMonitoringSettings)
                             .foregroundColor(.accentColor)
                     }
                     .font(.system(size: 10))
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1173,39 +1148,15 @@ struct PanelContentView: View {
 
             Divider().padding(.vertical, 6)
 
-            Button {
+            settingsActionRow(icon: "lock.shield", title: L10n.shared.fileAccessTitle) {
                 FileAccessHelp.showHelp()
                 showSettings = false
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "lock.shield")
-                        .font(.system(size: 12))
-                    Text(L10n.shared.fileAccessTitle)
-                        .font(.system(size: 12))
-                    Spacer()
-                }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
 
-            Button {
+            settingsActionRow(icon: "arrow.triangle.2.circlepath", title: L10n.shared.checkForUpdates) {
                 NotificationCenter.default.post(name: .NotchyCheckForUpdates, object: nil)
                 showSettings = false
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 12))
-                    Text(L10n.shared.checkForUpdates)
-                        .font(.system(size: 12))
-                    Spacer()
-                }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
         }
         .padding(.vertical, 8)
         .frame(width: 240)
@@ -1233,11 +1184,29 @@ struct PanelContentView: View {
                 }
                 Spacer()
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, DS.Spacing.sm)
             .padding(.vertical, 6)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSMenuRowStyle())
+    }
+
+    private func settingsActionRow(icon: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: DS.Spacing.sm) {
+                Image(systemName: icon)
+                    .font(.system(size: 12))
+                    .frame(width: 16)
+                Text(title)
+                    .font(DS.Font.title)
+                Spacer()
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, DS.Spacing.sm)
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(DSMenuRowStyle())
     }
 
     private func placeholderView(_ message: String) -> some View {
@@ -1251,4 +1220,9 @@ struct PanelContentView: View {
                     .accessibilityLabel(message)
             }
     }
+}
+
+private struct SettingsContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }

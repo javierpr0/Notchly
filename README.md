@@ -25,11 +25,13 @@ Based on [Notchy](https://github.com/adamlyttleapps/notchy) by Adam Lyttle, with
 - **Centered resize** — panel grows equally from both sides, size persists across sessions
 - **Adjustable font size** — Cmd+/Cmd- to resize terminal text
 
-### What's new in v0.35.1
+### What's new in v0.36.0
 
-- Simpler notch quick actions: agent attention, open project and new terminal.
-- Context-aware task queue: hide unused controls, preserve history and recovery information, and localize the entire popover.
-- [Full changelog](CHANGELOG.md#0351---2026-12-05). The multi-agent integrations introduced in v0.35.0 remain available below.
+- Menus and lists respond to the pointer with hover and press feedback; settings use one toggle style and scroll to fit the screen.
+- Git review colors changes by status and quota bars warn at 70 and 90 percent.
+- Better accessibility: named icon buttons, tabs and palette rows as buttons, and Reduce Motion support.
+- Includes the 0.35.1 changes: simpler notch quick actions and a context-aware task queue.
+- [Full changelog](CHANGELOG.md#0360---2026-12-18). The multi-agent integrations introduced in v0.35.0 remain available below.
 
 ### Coding agent integrations
 
@@ -47,7 +49,7 @@ Agent availability, commands, models, quota sources and history formats depend o
 
 ### Download
 
-Download [Notchly v0.35.1 (DMG)](https://github.com/javierpr0/Notchly/releases/download/v0.35.1/Notchly.dmg) for Apple Silicon and Intel, or browse [Releases](https://github.com/javierpr0/Notchly/releases). Requires macOS 26.0 or later.
+Download [Notchly v0.36.0 (DMG)](https://github.com/javierpr0/Notchly/releases/download/v0.36.0/Notchly.dmg) for Apple Silicon and Intel, or browse [Releases](https://github.com/javierpr0/Notchly/releases). Requires macOS 26.0 or later.
 
 ### Distribution signing
 
@@ -151,11 +153,13 @@ Basado en [Notchy](https://github.com/adamlyttleapps/notchy) por Adam Lyttle, co
 - **Redimensionado centrado** — el panel crece equitativamente desde ambos lados
 - **Tamano de fuente ajustable** — Cmd+/Cmd- para cambiar el tamano del texto
 
-### Novedades de v0.35.1
+### Novedades de v0.36.0
 
-- Acciones rápidas simplificadas: centro de atención, abrir proyecto y nueva terminal.
-- Cola de tareas contextual: oculta controles inutilizables, conserva historial y recuperación, y está completamente traducida.
-- [Cambios completos](CHANGELOG.md#0351---2026-12-05). Las integraciones multiagente de v0.35.0 se mantienen.
+- Menús y listas responden al puntero con hover y pulsación; los ajustes usan un solo estilo de interruptor y hacen scroll según la pantalla.
+- Cambios Git coloreados por estado y barras de cuota que avisan al 70 y al 90 por ciento.
+- Mejor accesibilidad: botones de icono con nombre, pestañas y filas de la paleta como botones, y soporte de Reducir movimiento.
+- Incluye lo de 0.35.1: acciones rápidas del notch más simples y cola de tareas contextual.
+- [Cambios completos](CHANGELOG.md#0360---2026-12-18). Las integraciones multiagente de v0.35.0 se mantienen.
 
 ### Integraciones de agentes de código
 
@@ -173,7 +177,7 @@ La disponibilidad de agentes, comandos, modelos, cuotas e historiales depende de
 
 ### Descarga
 
-Descarga [Notchly v0.35.1 (DMG)](https://github.com/javierpr0/Notchly/releases/download/v0.35.1/Notchly.dmg) para Apple Silicon e Intel, o consulta [Releases](https://github.com/javierpr0/Notchly/releases). Requiere macOS 26.0 o posterior.
+Descarga [Notchly v0.36.0 (DMG)](https://github.com/javierpr0/Notchly/releases/download/v0.36.0/Notchly.dmg) para Apple Silicon e Intel, o consulta [Releases](https://github.com/javierpr0/Notchly/releases). Requiere macOS 26.0 o posterior.
 
 ### Firma de distribución
 

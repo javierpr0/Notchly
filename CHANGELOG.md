@@ -7,13 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.35.1] - 2026-12-05
+## [0.36.0] - 2026-12-18
+
+Includes the 0.35.1 changes, which were never published.
+
+### Added
+- Shared hover and press feedback for rows and icon buttons in the settings and agent menus, attention center, prompt navigation, Git review, file preview, pane controls and notch pill actions.
+- Command palette message when no commands are saved or none match the search.
+- Git review colors changes by status (added, modified, deleted); quota bars turn amber from 70 percent and red from 90 percent.
+- Esc and Cmd+W close the session history viewer.
+- Tooltips with shortcuts on the terminal search buttons.
 
 ### Changed
+- Settings popover scrolls within the screen height, uses one toggle style and lays out the hotkey permission hint across the full width.
+- Status bar menu marks the active session and no longer shows doubled or dangling separators; the tab context menu hides an empty divider.
+- With Reduce Motion on, shared animations become a short fade, the bot face stops wandering and blinking, and the notch pill expands without overshoot.
 - Simplified notch quick actions: keep agent attention, open project and new terminal, removing global cancel and copy result shortcuts.
 - Show the task queue only when a managed agent, existing tasks or recovery information makes it useful.
 
 ### Fixed
+- Split left and split up tooltips named the wrong action.
+- Missing symbol on the quota center row and truncated help text in the agent menu.
+- Settings popover text was unreadable on a light system appearance.
+- Icon-only buttons (font size, checkpoint close, preview zoom and actions) now have accessible names; tabs and command palette rows are exposed as buttons; search bar labels follow the chosen language.
 - Hide the prompt composer when the queue cannot accept tasks; keep history and recovery information accessible.
 - Localize all queue controls and labels in English and Spanish.
 - Contextual cancellation targets the exact running queue task and verifies its process identity.
@@ -417,8 +433,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Global backtick hotkey to toggle panel
 - Pin panel open option
 
-[Unreleased]: https://github.com/javierpr0/notchly/compare/v0.35.1...HEAD
-[0.35.1]: https://github.com/javierpr0/notchly/compare/v0.35.0...v0.35.1
+[Unreleased]: https://github.com/javierpr0/notchly/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/javierpr0/notchly/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/javierpr0/notchly/compare/v0.34.0...v0.35.0
 [0.33.1]: https://github.com/javierpr0/notchly/compare/v0.33.0...v0.33.1
 [0.33.0]: https://github.com/javierpr0/notchly/compare/v0.32.0...v0.33.0

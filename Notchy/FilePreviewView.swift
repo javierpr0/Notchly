@@ -45,10 +45,21 @@ struct FilePreviewView: View {
             case .image(let image):
                 VStack(spacing: 5) {
                     HStack {
-                        Button { imageScale = max(0.25, imageScale / 1.25) } label: { Image(systemName: "minus.magnifyingglass") }
-                        Button("\(Int(imageScale * 100))%") { imageScale = 1 }
-                        Button { imageScale = min(4, imageScale * 1.25) } label: { Image(systemName: "plus.magnifyingglass") }
-                    }.buttonStyle(.plain).padding(.top, 6)
+                        Button { imageScale = max(0.25, imageScale / 1.25) } label: {
+                            Image(systemName: "minus.magnifyingglass").frame(width: 26, height: 24)
+                        }
+                        .help(L10n.shared.zoomOutImage)
+                        .accessibilityLabel(L10n.shared.zoomOutImage)
+                        Button { imageScale = 1 } label: {
+                            Text("\(Int(imageScale * 100))%").monospacedDigit().frame(minWidth: 44, minHeight: 24)
+                        }
+                        .help(L10n.shared.reset)
+                        Button { imageScale = min(4, imageScale * 1.25) } label: {
+                            Image(systemName: "plus.magnifyingglass").frame(width: 26, height: 24)
+                        }
+                        .help(L10n.shared.zoomInImage)
+                        .accessibilityLabel(L10n.shared.zoomInImage)
+                    }.buttonStyle(DSPaneControlStyle()).padding(.top, 6)
                     ScrollView([.horizontal, .vertical]) {
                         Image(nsImage: image).resizable()
                             .frame(width: image.size.width * imageScale, height: image.size.height * imageScale)
@@ -110,23 +121,26 @@ struct FilePreviewView: View {
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([request.url])
             } label: {
-                Image(systemName: "folder")
+                Image(systemName: "folder").frame(width: 26, height: 24)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(DSPaneControlStyle())
             .help(L10n.shared.revealInFinder)
+            .accessibilityLabel(L10n.shared.revealInFinder)
             Button {
                 NSWorkspace.shared.open(request.url)
             } label: {
-                Image(systemName: "arrow.up.forward.app")
+                Image(systemName: "arrow.up.forward.app").frame(width: 26, height: 24)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(DSPaneControlStyle())
             .help(L10n.shared.openInDefaultApp)
+            .accessibilityLabel(L10n.shared.openInDefaultApp)
             .disabled(!canOpenExternally)
             Button(action: dismiss) {
-                NotchyIcon(kind: .close)
+                NotchyIcon(kind: .close).frame(width: 26, height: 24)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(DSPaneControlStyle())
             .help(L10n.shared.close)
+            .accessibilityLabel(L10n.shared.close)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

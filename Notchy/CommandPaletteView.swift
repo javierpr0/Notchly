@@ -134,6 +134,8 @@ struct CommandPaletteView: View {
             selectedIndex = index
             executeSelected()
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(index == selectedIndex ? [.isButton, .isSelected] : .isButton)
         .contextMenu {
             Button(L10n.shared.deleteCommand) {
                 CommandStore.shared.deleteCommand(cmd.text, in: currentDirectory)

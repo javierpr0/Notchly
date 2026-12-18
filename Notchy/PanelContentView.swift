@@ -312,6 +312,8 @@ struct PanelContentView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(L10n.shared.close)
+                    .accessibilityLabel(L10n.shared.close)
                 }
             }
             .padding(.horizontal, DS.Spacing.md)
@@ -997,6 +999,8 @@ struct PanelContentView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(L10n.shared.decreaseFontSize)
+                .accessibilityLabel(L10n.shared.decreaseFontSize)
 
                 Text("\(Int(currentFontSize))pt")
                     .font(.system(size: 12, design: .monospaced))
@@ -1014,6 +1018,8 @@ struct PanelContentView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(L10n.shared.increaseFontSize)
+                .accessibilityLabel(L10n.shared.increaseFontSize)
 
                 Spacer()
 

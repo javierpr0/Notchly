@@ -391,6 +391,10 @@ struct SessionTab: View {
             startRename()
         }
         .onTapGesture(perform: onSelect)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(.default, onSelect)
         .contextMenu {
             if session.projectPath != nil {
                 Button(L10n.shared.saveCheckpoint) {

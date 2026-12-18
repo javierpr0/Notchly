@@ -262,6 +262,10 @@ final class L10n {
     var fontAuto: String { isSpanish ? "Automática" : "Auto" }
     var fontSize: String { isSpanish ? "Tamaño de fuente" : "Font Size" }
     var reset: String { isSpanish ? "Restablecer" : "Reset" }
+    var decreaseFontSize: String { isSpanish ? "Reducir tamaño de fuente" : "Decrease font size" }
+    var increaseFontSize: String { isSpanish ? "Aumentar tamaño de fuente" : "Increase font size" }
+    var zoomOutImage: String { isSpanish ? "Alejar imagen" : "Zoom out" }
+    var zoomInImage: String { isSpanish ? "Acercar imagen" : "Zoom in" }
     var languageLabel: String { isSpanish ? "Idioma" : "Language" }
     var gpuRenderingLabel: String { isSpanish ? "Renderizado por GPU" : "GPU Rendering" }
     var gpuRenderingHint: String {

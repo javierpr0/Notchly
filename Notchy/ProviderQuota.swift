@@ -362,3 +362,15 @@ nonisolated enum CodexQuotaProbe {
         return .failure(.network)
     }
 }
+
+/// How worried a quota reading should look. Thresholds are inclusive lower
+/// bounds so a window exactly at the limit already reads as critical.
+enum QuotaSeverity: Equatable {
+    case normal, warning, critical
+
+    static func level(usedPercent: Double) -> QuotaSeverity {
+        if usedPercent >= 90 { return .critical }
+        if usedPercent >= 70 { return .warning }
+        return .normal
+    }
+}

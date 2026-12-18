@@ -96,3 +96,20 @@ final class ProviderQuotaTests: XCTestCase {
         XCTAssertEqual(try result.get().windows.first?.usedPercent, 17)
     }
 }
+
+final class QuotaSeverityTests: XCTestCase {
+    func testBelowSeventyPercentIsNormal() {
+        XCTAssertEqual(QuotaSeverity.level(usedPercent: 0), .normal)
+        XCTAssertEqual(QuotaSeverity.level(usedPercent: 69.9), .normal)
+    }
+
+    func testSeventyUpToNinetyIsWarning() {
+        XCTAssertEqual(QuotaSeverity.level(usedPercent: 70), .warning)
+        XCTAssertEqual(QuotaSeverity.level(usedPercent: 89.9), .warning)
+    }
+
+    func testNinetyAndAboveIsCritical() {
+        XCTAssertEqual(QuotaSeverity.level(usedPercent: 90), .critical)
+        XCTAssertEqual(QuotaSeverity.level(usedPercent: 100), .critical)
+    }
+}

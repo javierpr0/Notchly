@@ -83,6 +83,7 @@ struct ProviderQuotaView: View {
                                 .font(.caption.monospacedDigit())
                         }
                         ProgressView(value: window.usedPercent, total: 100)
+                            .tint(tint(window.usedPercent))
                         Text(window.resetsAt.map { L10n.shared.quotaReset + ": " + L10n.shared.date($0, date: .abbreviated, time: .shortened) }
                              ?? L10n.shared.quotaResetUnknown).font(.caption2).foregroundStyle(.secondary)
                     }
@@ -147,6 +148,14 @@ struct ProviderQuotaView: View {
         case .invalidResponse: return L10n.shared.quotaInvalidResponse
         case .rateLimited: return L10n.shared.quotaLimited
         case .network: return L10n.shared.quotaNetwork
+        }
+    }
+
+    private func tint(_ usedPercent: Double) -> Color {
+        switch QuotaSeverity.level(usedPercent: usedPercent) {
+        case .normal: return DS.Color.accent
+        case .warning: return DS.Color.statusWorking
+        case .critical: return .red
         }
     }
 

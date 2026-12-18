@@ -341,6 +341,8 @@ final class L10n {
     // MARK: - Search
 
     var search: String { isSpanish ? "Buscar..." : "Search..." }
+    var findPreviousMatch: String { isSpanish ? "Coincidencia anterior" : "Previous match" }
+    var findNextMatch: String { isSpanish ? "Coincidencia siguiente" : "Next match" }
     var found: String { isSpanish ? "Encontrado" : "Found" }
     var noResults: String { isSpanish ? "Sin resultados" : "No results" }
 

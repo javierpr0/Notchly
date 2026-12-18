@@ -119,6 +119,15 @@ class TerminalSearchBar: NSView {
         searchField.target = self
         searchField.action = #selector(searchFieldAction)
 
+        for (button, label, hint) in [
+            (upButton, L10n.shared.findPreviousMatch, "\(L10n.shared.findPreviousMatch) (\u{21E7}\u{21A9})"),
+            (downButton, L10n.shared.findNextMatch, "\(L10n.shared.findNextMatch) (\u{21A9})"),
+            (closeButton, L10n.shared.close, "\(L10n.shared.close) (Esc)"),
+        ] {
+            button.setAccessibilityLabel(label)
+            button.toolTip = hint
+        }
+
         upButton.target = self
         upButton.action = #selector(upTapped)
         downButton.target = self

@@ -10,6 +10,15 @@ nonisolated struct GitReviewChange: Identifiable, Equatable, Sendable {
     var staged: Bool { !untracked && index != " " }
     var unstaged: Bool { untracked || worktree != " " }
     var status: String { String([index, worktree]) }
+
+    enum Tone: Equatable { case added, modified, deleted }
+
+    /// Deleted wins over added so a file removed after being staged reads as removed.
+    var tone: Tone {
+        if index == "D" || worktree == "D" { return .deleted }
+        if untracked || index == "A" || worktree == "A" { return .added }
+        return .modified
+    }
 }
 
 nonisolated struct GitReviewSnapshot: Sendable {

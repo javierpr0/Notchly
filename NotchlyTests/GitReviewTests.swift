@@ -60,4 +60,13 @@ final class GitReviewTests: XCTestCase {
         let link = try XCTUnwrap(updated.changes.first(where: { $0.path == "outside-link" }))
         XCTAssertThrowsError(try GitReviewReader.patch(snapshot: updated, change: link, staged: false))
     }
+
+    func testChangeToneSeparatesAddedModifiedAndDeleted() {
+        XCTAssertEqual(GitReviewChange(path: "a", index: "?", worktree: "?").tone, .added)
+        XCTAssertEqual(GitReviewChange(path: "a", index: "A", worktree: " ").tone, .added)
+        XCTAssertEqual(GitReviewChange(path: "a", index: " ", worktree: "M").tone, .modified)
+        XCTAssertEqual(GitReviewChange(path: "a", index: "M", worktree: "M").tone, .modified)
+        XCTAssertEqual(GitReviewChange(path: "a", index: " ", worktree: "D").tone, .deleted)
+        XCTAssertEqual(GitReviewChange(path: "a", index: "A", worktree: "D").tone, .deleted)
+    }
 }

@@ -43,15 +43,15 @@ struct GitReviewView: View {
                                 staged = item.staged && !item.unstaged
                             } label: {
                                 HStack {
-                                    Text(item.status).font(.system(.caption, design: .monospaced)).foregroundStyle(.orange)
+                                    Text(item.status).font(.system(.caption, design: .monospaced)).foregroundStyle(tint(item.tone))
                                     Text(ShellSafety.sanitizeForDisplay(item.path)).lineLimit(1)
                                     Spacer()
                                 }.padding(4).frame(maxWidth: .infinity)
                                     .background(selected?.id == item.id ? DS.Color.accent.opacity(0.15) : .clear)
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(DSMenuRowStyle())
                         }
                     }
-                }.frame(height: 125)
+                }.frame(height: 170)
                 if snapshot.limited { Text(L10n.shared.conversationLimited).font(.caption2).foregroundStyle(.orange) }
                 if let selected {
                     Picker("", selection: $staged) {
@@ -73,7 +73,7 @@ struct GitReviewView: View {
                 Button(L10n.shared.privacyClose) { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .padding(14).frame(width: 650, height: 520)
+        .padding(14).frame(width: 650, height: 560)
         .task(id: revision) {
             loading = true
             failed = false
@@ -102,6 +102,14 @@ struct GitReviewView: View {
             case .success(let value): patch = value
             case .failure: failed = true
             }
+        }
+    }
+
+    private func tint(_ tone: GitReviewChange.Tone) -> Color {
+        switch tone {
+        case .added: return DS.Color.statusDone
+        case .modified: return DS.Color.statusWorking
+        case .deleted: return .red
         }
     }
 }
